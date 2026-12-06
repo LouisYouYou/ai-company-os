@@ -5,6 +5,7 @@ import { isProcessRunning, acquireProjectLock, getProjectLockHolder } from "@/li
 import { getProjectById } from "@/lib/adapters/projects";
 import { CODEX_READONLY_FLAG } from "@/lib/execution/whitelist";
 import { snapshotProject, validateTaskResult } from "@/lib/execution/validator";
+import { getTaskTimeout, CODEX_REVIEW_TIMEOUT } from "@/lib/execution/timeouts";
 import type { Task, TaskResult } from "@/lib/execution/queue";
 import path from "path";
 import fs from "fs";
@@ -94,10 +95,12 @@ export async function POST(
     ].join("\n"),
   });
 
+  const taskTimeoutMs = getTaskTimeout(task.mode);
+
   // Start background execution (non-blocking — returns immediately)
   startCliBackground("claude", args, id, {
     cwd,
-    timeoutMs: 300_000,
+    timeoutMs: taskTimeoutMs,
     onComplete: (exitCode, output) => {
       const finishedAt = new Date().toISOString();
       const snapshotAfter = cwd ? snapshotProject(cwd) : null;
@@ -117,7 +120,7 @@ export async function POST(
       }
 
       // Run validation — determines actual task acceptance status
-      const check = validateTaskResult(task.mode, exitCode, cwd, snapshotBefore, snapshotAfter, output);
+      const check = validateTaskResult(task.mode, exitCode, cwd, snapshotBefore, snapshotAfter, output, taskTimeoutMs);
 
       const executionStatus: TaskResult["executionStatus"] =
         exitCode === 0 ? "SUCCESS" :
@@ -151,11 +154,13 @@ export async function POST(
         output: formatValidationLog(taskResult),
       });
 
-      // Determine final task status based on validation, not just exit code
-      if (check.validationStatus === "FAILED") {
+      // Determine final task status based on validation, not just exit code.
+      // Timeout (-2) gets its own TIMED_OUT status so it is distinguishable
+      // from generic failures and can be re-queued independently.
+      if (exitCode === -2) {
+        updateTaskStatus(id, "TIMED_OUT", { completed_at: finishedAt });
+      } else if (check.validationStatus === "FAILED") {
         updateTaskStatus(id, "FAILED", { completed_at: finishedAt });
-      } else if (exitCode === -2) {
-        updateTaskStatus(id, "BLOCKED", { completed_at: finishedAt });
       } else if (exitCode !== 0) {
         updateTaskStatus(id, "FAILED", { completed_at: finishedAt });
       } else if (task.require_codex_review) {
@@ -257,7 +262,7 @@ function startCodexReview(task: Task, cwd: string | undefined, priorResult: Task
 
   startCliBackground("codex", args, task.id, {
     cwd,
-    timeoutMs: 300_000,
+    timeoutMs: CODEX_REVIEW_TIMEOUT,
     onComplete: (exitCode) => {
       const finalStatus = exitCode === 0 ? "COMPLETED" : "FAILED";
       const updatedResult: TaskResult = {

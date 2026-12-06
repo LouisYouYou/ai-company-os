@@ -95,6 +95,7 @@ export const TaskStatusSchema = z.enum([
   "FAILED",
   "CANCELLED",
   "BLOCKED",
+  "TIMED_OUT",
 ]);
 
 export const CreateTaskSchema = z.object({

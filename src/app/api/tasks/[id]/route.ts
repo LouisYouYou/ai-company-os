@@ -98,7 +98,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
 
     case "resubmit": {
-      const resubmittable = ["FAILED", "CANCELLED", "BLOCKED"];
+      const resubmittable = ["FAILED", "CANCELLED", "BLOCKED", "TIMED_OUT"];
       if (!resubmittable.includes(task.status)) {
         return NextResponse.json({ error: `${task.status} 狀態無法重新提交` }, { status: 409 });
       }

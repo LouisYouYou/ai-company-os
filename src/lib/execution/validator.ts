@@ -66,7 +66,8 @@ export function validateTaskResult(
   cwd: string | undefined,
   snapshotBefore: ProjectSnapshot | null,
   snapshotAfter: ProjectSnapshot | null,
-  output: string
+  output: string,
+  timeoutMs?: number
 ): ValidationCheck {
   const changedFiles =
     snapshotBefore && snapshotAfter
@@ -74,10 +75,11 @@ export function validateTaskResult(
       : [];
 
   if (exitCode === -2) {
+    const mins = timeoutMs ? Math.round(timeoutMs / 60000) : 5;
     return {
       validationStatus: "FAILED",
-      changedFiles: [],
-      blockedReasons: ["任務執行逾時（超過 5 分鐘）"],
+      changedFiles,  // preserve any files written before the kill
+      blockedReasons: [`任務執行逾時（超過 ${mins} 分鐘）`],
       effectiveMode: mode,
     };
   }

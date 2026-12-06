@@ -84,7 +84,8 @@ export interface BackgroundOptions {
   onComplete?: (exitCode: number, output: string) => void;
 }
 
-// Background (non-blocking) execution — for long-running tasks up to 5 minutes
+// Background (non-blocking) execution.
+// Pass timeoutMs: 0 for persistent services (e.g. MCP servers) that must not be killed.
 export function startCliBackground(
   cli: CliName,
   args: string[],
@@ -92,12 +93,16 @@ export function startCliBackground(
   options: BackgroundOptions = {}
 ): void {
   const cliPath = CLI_PATHS[cli];
-  const timeoutMs = options.timeoutMs ?? 300_000;
+  // 0 means no timeout (persistent service); undefined falls back to 300 s.
+  const timeoutMs = options.timeoutMs === undefined ? 300_000 : options.timeoutMs;
   const startTime = Date.now();
 
   let output = "";
   let errorOutput = "";
   let lastProgressAt = Date.now();
+
+  // Guard: ensures onComplete fires exactly once even when timer and close race.
+  let _timedOut = false;
 
   const proc = spawn(/*turbopackIgnore: true*/ cliPath, args, {
     env:   { ...process.env },
@@ -107,7 +112,9 @@ export function startCliBackground(
 
   registerProcess(taskId, proc);
 
-  const timer = setTimeout(() => {
+  // Only set a timer when timeoutMs > 0 (skip for persistent MCP services)
+  const timer = timeoutMs > 0 ? setTimeout(() => {
+    _timedOut = true;
     cancelProcess(taskId);
     addExecutionLog({
       task_id:  taskId,
@@ -116,8 +123,9 @@ export function startCliBackground(
       exit_code: -2,
       output:   `⏰ 任務逾時（超過 ${Math.round(timeoutMs / 60000)} 分鐘）`,
     });
-    options.onComplete?.(-2, "任務執行逾時");
-  }, timeoutMs);
+    // Do NOT call onComplete here — wait for the close event so we have the
+    // full output and can still run validation on any files written before kill.
+  }, timeoutMs) : null;
 
   proc.stdout.on("data", (chunk: Buffer) => {
     output += chunk.toString();
@@ -140,10 +148,15 @@ export function startCliBackground(
   });
 
   proc.on("close", (code) => {
-    clearTimeout(timer);
+    if (timer) clearTimeout(timer);
+    // Always release project lock regardless of how the process ended
     cleanupProcess(taskId);
 
-    const exitCode = code ?? 1;
+    // Use -2 when the process was killed by our timeout timer, otherwise use
+    // the real exit code.  This prevents exit 143 (SIGTERM) from being
+    // treated as a generic FAILED after a timeout-triggered kill.
+    const exitCode = _timedOut ? -2 : (code ?? 1);
+
     const combined = output + (errorOutput ? `\nSTDERR:\n${errorOutput}` : "");
     const maskedOutput = maskSensitiveOutput(combined);
 
@@ -151,7 +164,7 @@ export function startCliBackground(
       task_id:  taskId,
       cli,
       command:  `${cli} ${args.join(" ")}`,
-      exit_code: exitCode,
+      exit_code: code ?? 1,  // log actual OS exit code for diagnostics
       output:   maskedOutput.slice(0, 8192),
     });
 
@@ -159,7 +172,7 @@ export function startCliBackground(
   });
 
   proc.on("error", (err) => {
-    clearTimeout(timer);
+    if (timer) clearTimeout(timer);
     cleanupProcess(taskId);
 
     const msg = `CLI 啟動失敗: ${err.message}`;
@@ -183,7 +196,6 @@ const SENSITIVE_PATTERNS = [
 
 // Strip ANSI escape codes so output is clean JSON-safe text
 function stripAnsi(str: string): string {
-  // eslint-disable-next-line no-control-regex
   return str.replace(/\x1b\[[0-9;]*[mGKHF]/g, "").replace(/\x1b\[[?][0-9;]*[hl]/g, "");
 }
 

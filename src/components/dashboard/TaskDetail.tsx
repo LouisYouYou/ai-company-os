@@ -36,7 +36,7 @@ interface TaskDetailProps {
 }
 
 const ACTIVE_STATUSES = new Set(["RUNNING", "REVIEWING"]);
-const TERMINAL_STATUSES = new Set(["COMPLETED", "FAILED", "CANCELLED", "BLOCKED"]);
+const TERMINAL_STATUSES = new Set(["COMPLETED", "FAILED", "CANCELLED", "BLOCKED", "TIMED_OUT"]);
 
 export function TaskDetail({ taskId, onClose }: TaskDetailProps) {
   const [task, setTask] = useState<Task | null>(null);

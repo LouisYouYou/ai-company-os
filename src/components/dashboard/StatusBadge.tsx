@@ -13,6 +13,7 @@ const STATUS_MAP: Record<string, BadgeVariant> = {
   FAILED: "danger",
   CANCELLED: "muted",
   BLOCKED: "danger",
+  TIMED_OUT: "warning",
   // Lead statuses
   NEW: "info",
   QUALIFIED: "success",

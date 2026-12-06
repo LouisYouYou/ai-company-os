@@ -45,12 +45,13 @@ export const VALID_TRANSITIONS: Record<TaskStatus, TaskStatus[]> = {
   DRAFT:            ["QUEUED", "CANCELLED"],
   PENDING_APPROVAL: ["QUEUED", "CANCELLED"],
   QUEUED:           ["RUNNING", "CANCELLED"],
-  RUNNING:          ["REVIEWING", "COMPLETED", "FAILED", "CANCELLED", "BLOCKED"],
+  RUNNING:          ["REVIEWING", "COMPLETED", "FAILED", "CANCELLED", "BLOCKED", "TIMED_OUT"],
   REVIEWING:        ["COMPLETED", "FAILED"],
   COMPLETED:        [],
   FAILED:           ["QUEUED", "CANCELLED"],
   CANCELLED:        ["QUEUED"],
   BLOCKED:          ["QUEUED", "CANCELLED"],
+  TIMED_OUT:        ["QUEUED", "CANCELLED"],
 };
 
 export function isValidTransition(from: TaskStatus, to: TaskStatus): boolean {

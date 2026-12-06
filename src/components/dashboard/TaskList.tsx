@@ -308,6 +308,23 @@ function TaskActions({ task, busy, currentAction, onAction, onRun, onViewDetail 
         </>
       );
 
+    case "TIMED_OUT":
+      return (
+        <>
+          <Button size="sm" variant="outline" className="text-xs h-7"
+            onClick={onViewDetail}
+          >
+            查看原因
+          </Button>
+          <Button size="sm" variant="ghost" className="text-xs h-7 text-amber-500 hover:text-amber-700"
+            disabled={busy}
+            onClick={() => onAction("resubmit")}
+          >
+            {label("重新提交")}
+          </Button>
+        </>
+      );
+
     case "CANCELLED":
       return (
         <Button size="sm" variant="ghost" className="text-xs h-7 text-zinc-400 hover:text-zinc-700"

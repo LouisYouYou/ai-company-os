@@ -62,6 +62,21 @@ export function getRegisteredProjects(): RegisteredProject[] {
       departments_active: ["業務提案部", "專案管理部"],
     },
     {
+      id: "qa-sandbox",
+      path: "/tmp/qa-sandbox-ai-company-os",
+      type: "QA Sandbox / TypeScript",
+      tech_stack: ["TypeScript", "Node.js"],
+      ai_company_phase: "QA",
+      status: "測試中",
+      security_level: "LOW",
+      special_constraints: [
+        "僅供 Execution Engine 自動化測試使用",
+        "禁止修改 tests/ 目錄",
+        "不含任何敏感資料",
+      ],
+      departments_active: ["品質保證部"],
+    },
+    {
       id: "ai-company-os",
       path: "/Users/louis/Desktop/ai-company-os",
       type: "Web Dashboard / Next.js",

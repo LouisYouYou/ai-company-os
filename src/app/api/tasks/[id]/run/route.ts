@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getTaskById, updateTaskStatus, updateTaskResult, addExecutionLog } from "@/lib/execution/queue";
 import { startCliBackground } from "@/lib/execution/bridge";
-import { isProcessRunning } from "@/lib/execution/processManager";
+import { isProcessRunning, acquireProjectLock, getProjectLockHolder } from "@/lib/execution/processManager";
 import { getProjectById } from "@/lib/adapters/projects";
 import { CODEX_READONLY_FLAG } from "@/lib/execution/whitelist";
 import { snapshotProject, validateTaskResult } from "@/lib/execution/validator";
@@ -34,6 +34,18 @@ export async function POST(
         cwd = resolvedPath;
       }
     }
+  }
+
+  // Project mutex: prevent concurrent tasks on the same project (validator race condition)
+  if (cwd) {
+    const lockHolder = getProjectLockHolder(cwd);
+    if (lockHolder && lockHolder !== id) {
+      return NextResponse.json(
+        { error: `專案目錄已被任務 ${lockHolder} 佔用中，請等待執行完成後再試` },
+        { status: 409 }
+      );
+    }
+    acquireProjectLock(cwd, id);
   }
 
   // modify mode requires a valid project directory — block without it
@@ -89,6 +101,20 @@ export async function POST(
     onComplete: (exitCode, output) => {
       const finishedAt = new Date().toISOString();
       const snapshotAfter = cwd ? snapshotProject(cwd) : null;
+
+      // Detect Claude session limit — maps to BLOCKED rather than generic FAILED
+      const isSessionLimit = /you'?ve hit your session limit/i.test(output);
+      if (isSessionLimit && exitCode !== 0) {
+        addExecutionLog({
+          task_id: id,
+          cli: "claude",
+          command: "[SESSION-LIMIT]",
+          exit_code: -4,
+          output: "⛔ Claude Code session 已達用量上限，請等待重置後重新提交任務（resubmit）。",
+        });
+        updateTaskStatus(id, "BLOCKED", { completed_at: finishedAt });
+        return;
+      }
 
       // Run validation — determines actual task acceptance status
       const check = validateTaskResult(task.mode, exitCode, cwd, snapshotBefore, snapshotAfter, output);

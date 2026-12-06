@@ -1,0 +1,324 @@
+"use client";
+
+import { useState, useEffect, useCallback } from "react";
+import { StatusBadge } from "./StatusBadge";
+import { TaskDetail } from "./TaskDetail";
+import { Button } from "@/components/ui/button";
+
+interface Task {
+  id: string;
+  title: string;
+  description?: string;
+  project_id?: string;
+  department?: string;
+  mode: string;
+  status: string;
+  approval_required: boolean;
+  approved_by?: string;
+  require_codex_review: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+interface TaskListProps {
+  refresh?: number;
+}
+
+export function TaskList({ refresh }: TaskListProps) {
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [stats, setStats] = useState<Record<string, number>>({});
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<Record<string, string | null>>({}); // taskId → action
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const fetchTasks = useCallback(async () => {
+    try {
+      const res = await fetch("/api/tasks");
+      const data = await res.json();
+      setTasks(data.tasks || []);
+      setStats(data.stats || {});
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { fetchTasks(); }, [fetchTasks, refresh]);
+
+  // Auto-poll while any task is RUNNING or REVIEWING
+  useEffect(() => {
+    const hasActive = tasks.some((t) => t.status === "RUNNING" || t.status === "REVIEWING");
+    if (!hasActive) return;
+    const timer = setInterval(fetchTasks, 3000);
+    return () => clearInterval(timer);
+  }, [tasks, fetchTasks]);
+
+  async function callAction(taskId: string, action: string, extra?: Record<string, string>) {
+    setBusy((b) => ({ ...b, [taskId]: action }));
+    try {
+      const res = await fetch(`/api/tasks/${taskId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, ...extra }),
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        alert(`操作失敗：${data.error || "未知錯誤"}`);
+      }
+      await fetchTasks();
+    } finally {
+      setBusy((b) => ({ ...b, [taskId]: null }));
+    }
+  }
+
+  async function runTask(taskId: string) {
+    setBusy((b) => ({ ...b, [taskId]: "run" }));
+    try {
+      const res = await fetch(`/api/tasks/${taskId}/run`, { method: "POST" });
+      if (!res.ok) {
+        const data = await res.json();
+        alert(`啟動失敗：${data.error || "未知錯誤"}`);
+      }
+      await fetchTasks();
+    } finally {
+      setBusy((b) => ({ ...b, [taskId]: null }));
+    }
+  }
+
+  function isBusy(taskId: string): boolean {
+    return busy[taskId] != null;
+  }
+
+  if (loading) {
+    return <div className="text-xs text-zinc-400 py-8 text-center">載入任務中...</div>;
+  }
+
+  if (tasks.length === 0) {
+    return (
+      <div className="text-xs text-zinc-400 py-12 text-center">
+        尚無任務記錄。使用上方表單建立第一個任務。
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-2">
+      {/* Stats row */}
+      {Object.keys(stats).length > 0 && (
+        <div className="flex flex-wrap gap-2 mb-4">
+          {Object.entries(stats).map(([status, count]) => (
+            <div key={status} className="flex items-center gap-1.5">
+              <StatusBadge status={status} />
+              <span className="text-xs text-zinc-500">{count}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {selectedId && (
+        <TaskDetail
+          taskId={selectedId}
+          onClose={() => { setSelectedId(null); fetchTasks(); }}
+        />
+      )}
+
+      {tasks.map((task) => (
+        <div
+          key={task.id}
+          className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4 cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-900/50 transition-colors"
+          onClick={() => setSelectedId(task.id)}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 mb-1">
+                <code className="text-xs font-mono text-zinc-400 shrink-0">{task.id}</code>
+                <StatusBadge status={task.status} />
+                {task.mode === "modify" && (
+                  <span className="text-xs bg-amber-50 dark:bg-amber-950 text-amber-600 dark:text-amber-400 px-1.5 py-0.5 rounded">
+                    修改模式
+                  </span>
+                )}
+                {task.require_codex_review && (
+                  <span className="text-xs bg-purple-50 dark:bg-purple-950 text-purple-600 dark:text-purple-400 px-1.5 py-0.5 rounded">
+                    Codex 審查
+                  </span>
+                )}
+              </div>
+              <p className="text-sm font-medium text-zinc-800 dark:text-zinc-200 truncate">{task.title}</p>
+              {task.description && (
+                <p className="text-xs text-zinc-500 mt-0.5 line-clamp-2">{task.description}</p>
+              )}
+              <div className="flex items-center gap-3 mt-1.5">
+                {task.project_id && (
+                  <span className="text-xs text-zinc-400 font-mono">{task.project_id}</span>
+                )}
+                {task.department && (
+                  <span className="text-xs text-zinc-400">{task.department}</span>
+                )}
+                <span className="text-xs text-zinc-300 dark:text-zinc-700">
+                  {new Date(task.created_at).toLocaleString("zh-TW")}
+                </span>
+              </div>
+            </div>
+
+            {/* Per-status action buttons */}
+            <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+              <TaskActions
+                task={task}
+                busy={isBusy(task.id)}
+                currentAction={busy[task.id] ?? null}
+                onAction={(action, extra) => callAction(task.id, action, extra)}
+                onRun={() => runTask(task.id)}
+                onViewDetail={() => setSelectedId(task.id)}
+              />
+            </div>
+          </div>
+
+          {/* Running indicator */}
+          {(task.status === "RUNNING" || task.status === "REVIEWING") && (
+            <div className="mt-2 flex items-center gap-2">
+              <span className="inline-flex h-2 w-2 rounded-full bg-blue-500 animate-pulse" />
+              <span className="text-xs text-blue-500">
+                {task.status === "RUNNING" ? "Claude Code 執行中..." : "Codex 審查中..."}
+              </span>
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+interface TaskActionsProps {
+  task: Task;
+  busy: boolean;
+  currentAction: string | null;
+  onAction: (action: string, extra?: Record<string, string>) => void;
+  onRun: () => void;
+  onViewDetail: () => void;
+}
+
+function TaskActions({ task, busy, currentAction, onAction, onRun, onViewDetail }: TaskActionsProps) {
+  const label = (s: string) => busy && currentAction === s ? "處理中..." : s;
+
+  switch (task.status) {
+    case "DRAFT":
+      return (
+        <>
+          <Button size="sm" className="text-xs h-7"
+            disabled={busy}
+            onClick={() => onAction("submit")}
+          >
+            {label("提交執行")}
+          </Button>
+          <Button size="sm" variant="ghost" className="text-xs h-7 text-zinc-400 hover:text-red-500"
+            disabled={busy}
+            onClick={() => onAction("cancel")}
+          >
+            取消
+          </Button>
+        </>
+      );
+
+    case "PENDING_APPROVAL":
+      return (
+        <>
+          <Button size="sm" variant="outline" className="text-xs h-7 text-emerald-600 border-emerald-300 hover:bg-emerald-50 dark:border-emerald-700 dark:hover:bg-emerald-950"
+            disabled={busy}
+            onClick={() => onAction("approve", { approved_by: "CEO" })}
+          >
+            {label("CEO 核准")}
+          </Button>
+          <Button size="sm" variant="ghost" className="text-xs h-7 text-zinc-400 hover:text-red-500"
+            disabled={busy}
+            onClick={() => onAction("reject")}
+          >
+            拒絕
+          </Button>
+        </>
+      );
+
+    case "QUEUED":
+      return (
+        <>
+          <Button size="sm" className="text-xs h-7 bg-blue-600 hover:bg-blue-700"
+            disabled={busy}
+            onClick={onRun}
+          >
+            {busy && currentAction === "run" ? "啟動中..." : "▶ 開始執行"}
+          </Button>
+          <Button size="sm" variant="ghost" className="text-xs h-7 text-zinc-400 hover:text-red-500"
+            disabled={busy}
+            onClick={() => onAction("cancel")}
+          >
+            取消
+          </Button>
+        </>
+      );
+
+    case "RUNNING":
+      return (
+        <>
+          <Button size="sm" variant="outline" className="text-xs h-7"
+            onClick={onViewDetail}
+          >
+            即時日誌
+          </Button>
+          <Button size="sm" variant="ghost" className="text-xs h-7 text-red-400 hover:text-red-600"
+            disabled={busy}
+            onClick={() => onAction("cancel")}
+          >
+            {label("取消執行")}
+          </Button>
+        </>
+      );
+
+    case "REVIEWING":
+      return (
+        <Button size="sm" variant="outline" className="text-xs h-7"
+          onClick={onViewDetail}
+        >
+          審查進度
+        </Button>
+      );
+
+    case "COMPLETED":
+      return (
+        <Button size="sm" variant="outline" className="text-xs h-7 text-emerald-600 border-emerald-300 dark:border-emerald-700"
+          onClick={onViewDetail}
+        >
+          查看成果
+        </Button>
+      );
+
+    case "FAILED":
+    case "BLOCKED":
+      return (
+        <>
+          <Button size="sm" variant="outline" className="text-xs h-7"
+            onClick={onViewDetail}
+          >
+            查看原因
+          </Button>
+          <Button size="sm" variant="ghost" className="text-xs h-7 text-amber-500 hover:text-amber-700"
+            disabled={busy}
+            onClick={() => onAction("resubmit")}
+          >
+            {label("重新提交")}
+          </Button>
+        </>
+      );
+
+    case "CANCELLED":
+      return (
+        <Button size="sm" variant="ghost" className="text-xs h-7 text-zinc-400 hover:text-zinc-700"
+          disabled={busy}
+          onClick={() => onAction("resubmit")}
+        >
+          {label("重新提交")}
+        </Button>
+      );
+
+    default:
+      return null;
+  }
+}

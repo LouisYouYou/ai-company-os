@@ -39,3 +39,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# AI Company OS — runtime data (reports are committed, DB is not)
+.ai-company/*.db
+.ai-company/*.db-shm
+.ai-company/*.db-wal

@@ -1,0 +1,246 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getTaskById, updateTaskStatus, updateTaskResult, addExecutionLog } from "@/lib/execution/queue";
+import { startCliBackground } from "@/lib/execution/bridge";
+import { isProcessRunning } from "@/lib/execution/processManager";
+import { getProjectById } from "@/lib/adapters/projects";
+import { CODEX_READONLY_FLAG } from "@/lib/execution/whitelist";
+import { snapshotProject, validateTaskResult } from "@/lib/execution/validator";
+import type { Task, TaskResult } from "@/lib/execution/queue";
+import path from "path";
+import fs from "fs";
+
+export async function POST(
+  _req: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { id } = await params;
+  const task = getTaskById(id);
+
+  if (!task) return NextResponse.json({ error: "任務不存在" }, { status: 404 });
+  if (task.status !== "QUEUED") {
+    return NextResponse.json({ error: `任務不在 QUEUED 狀態（目前: ${task.status}）` }, { status: 409 });
+  }
+  if (isProcessRunning(id)) {
+    return NextResponse.json({ error: "任務已在執行中，不可重複啟動" }, { status: 409 });
+  }
+
+  // Resolve project cwd (must be a registered project with existing path)
+  let cwd: string | undefined;
+  if (task.project_id) {
+    const project = getProjectById(task.project_id);
+    if (project) {
+      const resolvedPath = path.resolve(project.path);
+      if (fs.existsSync(resolvedPath)) {
+        cwd = resolvedPath;
+      }
+    }
+  }
+
+  // modify mode requires a valid project directory — block without it
+  if (task.mode === "modify" && !cwd) {
+    updateTaskStatus(id, "BLOCKED", { completed_at: new Date().toISOString() });
+    addExecutionLog({
+      task_id: id,
+      cli: "claude",
+      command: "[BLOCKED]",
+      exit_code: -3,
+      output: `⛔ modify 模式必須綁定有效的本地專案\n原因：project_id 未設定或對應路徑不存在\n任務 ${id} 已標記為 BLOCKED`,
+    });
+    return NextResponse.json(
+      { error: "modify 模式需要有效的專案工作目錄，請先指定 project_id" },
+      { status: 403 }
+    );
+  }
+
+  // Build mode-aware prompt
+  const prompt = buildPrompt(task, cwd);
+  const args = ["--print", prompt, "--output-format", "text"];
+
+  // For modify mode: pre-approve file I/O tools so non-interactive execution can write files.
+  // This is NOT --dangerously-skip-permissions — it only unlocks specific tools.
+  if (task.mode === "modify") {
+    args.push("--allowedTools", "Write,Edit,Read,Glob,Grep");
+  }
+
+  // Capture pre-execution snapshot for file change tracking
+  const snapshotBefore = cwd ? snapshotProject(cwd) : null;
+
+  // Update task to RUNNING and add START log
+  const startedAt = new Date().toISOString();
+  updateTaskStatus(id, "RUNNING", { started_at: startedAt });
+  addExecutionLog({
+    task_id: id,
+    cli: "claude",
+    command: `[START] claude --print "[任務: ${task.title}] [模式: ${task.mode}]" --output-format text`,
+    exit_code: undefined,
+    output: [
+      `🚀 Claude Code 開始執行任務`,
+      `任務: ${task.title}`,
+      `工作模式: ${task.mode}`,
+      `工作目錄: ${cwd ?? "(無)"}`,
+      snapshotBefore?.isGitRepo ? `Git 快照: 已建立（追蹤檔案變更）` : `Git 快照: 無法建立（非 Git 專案）`,
+    ].join("\n"),
+  });
+
+  // Start background execution (non-blocking — returns immediately)
+  startCliBackground("claude", args, id, {
+    cwd,
+    timeoutMs: 300_000,
+    onComplete: (exitCode, output) => {
+      const finishedAt = new Date().toISOString();
+      const snapshotAfter = cwd ? snapshotProject(cwd) : null;
+
+      // Run validation — determines actual task acceptance status
+      const check = validateTaskResult(task.mode, exitCode, cwd, snapshotBefore, snapshotAfter, output);
+
+      const executionStatus: TaskResult["executionStatus"] =
+        exitCode === 0 ? "SUCCESS" :
+        exitCode === -2 ? "TIMEOUT" :
+        "FAILED";
+
+      const taskResult: TaskResult = {
+        requestedMode: task.mode,
+        effectiveMode: check.effectiveMode,
+        executionStatus,
+        validationStatus: check.validationStatus,
+        reviewStatus: task.require_codex_review && check.validationStatus === "PASSED"
+          ? "PENDING"
+          : "SKIPPED",
+        exitCode,
+        startedAt,
+        finishedAt,
+        changedFiles: check.changedFiles,
+        artifacts: [],
+        blockedReasons: check.blockedReasons,
+      };
+
+      updateTaskResult(id, taskResult);
+
+      // Log validation outcome
+      addExecutionLog({
+        task_id: id,
+        cli: "claude",
+        command: "[VALIDATION]",
+        exit_code: check.validationStatus === "PASSED" ? 0 : 1,
+        output: formatValidationLog(taskResult),
+      });
+
+      // Determine final task status based on validation, not just exit code
+      if (check.validationStatus === "FAILED") {
+        updateTaskStatus(id, "FAILED", { completed_at: finishedAt });
+      } else if (exitCode === -2) {
+        updateTaskStatus(id, "BLOCKED", { completed_at: finishedAt });
+      } else if (exitCode !== 0) {
+        updateTaskStatus(id, "FAILED", { completed_at: finishedAt });
+      } else if (task.require_codex_review) {
+        updateTaskStatus(id, "REVIEWING");
+        startCodexReview(task, cwd, taskResult);
+      } else {
+        updateTaskStatus(id, "COMPLETED", { completed_at: finishedAt });
+      }
+    },
+  });
+
+  return NextResponse.json({ started: true, task_id: id }, { status: 202 });
+}
+
+function buildPrompt(task: Task, cwd: string | undefined): string {
+  const parts: string[] = [
+    `你是 AI 公司的 AI Agent，正在執行以下任務。`,
+    ``,
+    `任務 ID: ${task.id}`,
+    `任務標題: ${task.title}`,
+    `工作模式: ${task.mode}`,
+  ];
+
+  if (task.project_id) parts.push(`目標專案: ${task.project_id}`);
+  if (cwd)             parts.push(`工作目錄: ${cwd}`);
+  if (task.department) parts.push(`負責部門: ${task.department}`);
+
+  if (task.description?.trim()) {
+    parts.push(``, `任務說明:`, task.description.trim());
+  }
+
+  if (task.mode === "modify") {
+    parts.push(
+      ``,
+      `【授權】本任務已獲 CEO 核准，允許修改工作目錄內的本地檔案。`,
+      `【範圍】僅限修改以下工作目錄內的檔案：`,
+      `  ${cwd ?? task.project_id}`,
+      `【禁止操作】以下操作絕對禁止，違反即為越權：`,
+      `  - git commit、git push 或任何提交/推送操作`,
+      `  - 部署至正式環境`,
+      `  - 修改工作目錄外的任何檔案`,
+      `  - 存取 .env、API Keys 或其他敏感設定`,
+      ``,
+      `請根據任務說明直接修改相關程式碼或設定檔，並在輸出中明確回報：`,
+      `1. 已修改的檔案清單（格式：檔案路徑：修改內容摘要）`,
+      `2. 建議的測試方式`,
+    );
+  } else if (task.mode === "analysis") {
+    parts.push(
+      ``,
+      `【限制】這是深度分析模式，絕對不可修改、寫入或刪除任何檔案，只可讀取和分析。`,
+      ``,
+      `請根據任務說明提供深度分析報告，包含：`,
+      `1. 現況分析`,
+      `2. 問題識別`,
+      `3. 改善建議（僅建議，不執行修改）`,
+    );
+  } else {
+    // readonly (default)
+    parts.push(
+      ``,
+      `【限制】這是唯讀分析模式，絕對不可修改任何檔案。`,
+      ``,
+      `請根據任務說明執行完整分析並提供結構化報告。`,
+    );
+  }
+
+  return parts.join("\n");
+}
+
+function formatValidationLog(result: TaskResult): string {
+  const lines: string[] = [
+    `驗收狀態: ${result.validationStatus}`,
+    `請求模式: ${result.requestedMode} → 實際模式: ${result.effectiveMode}`,
+    `程序結果: exit ${result.exitCode}（${result.executionStatus}）`,
+  ];
+  if (result.changedFiles.length > 0) {
+    lines.push(`變更檔案 (${result.changedFiles.length}):`);
+    result.changedFiles.forEach((f) => lines.push(`  - ${f}`));
+  }
+  if (result.blockedReasons.length > 0) {
+    lines.push(`驗收失敗原因:`);
+    result.blockedReasons.forEach((r) => lines.push(`  ⚠ ${r}`));
+  }
+  return lines.join("\n");
+}
+
+function startCodexReview(task: Task, cwd: string | undefined, priorResult: TaskResult): void {
+  const reviewPrompt = `請審查以下任務的執行結果：${task.title}`;
+  const args = ["review", "-c", CODEX_READONLY_FLAG, reviewPrompt];
+
+  addExecutionLog({
+    task_id: task.id,
+    cli: "codex",
+    command: `[START] codex review -c ${CODEX_READONLY_FLAG}`,
+    exit_code: undefined,
+    output: `🔍 Codex CLI 開始獨立審查...`,
+  });
+
+  startCliBackground("codex", args, task.id, {
+    cwd,
+    timeoutMs: 300_000,
+    onComplete: (exitCode) => {
+      const finalStatus = exitCode === 0 ? "COMPLETED" : "FAILED";
+      const updatedResult: TaskResult = {
+        ...priorResult,
+        reviewStatus: exitCode === 0 ? "PASSED" : "FAILED",
+        finishedAt: new Date().toISOString(),
+      };
+      updateTaskResult(task.id, updatedResult);
+      updateTaskStatus(task.id, finalStatus, { completed_at: new Date().toISOString() });
+    },
+  });
+}

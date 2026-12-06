@@ -1,5 +1,7 @@
 # AI Company OS
 
+[![CI](https://github.com/LouisYouYou/ai-company-os/actions/workflows/ci.yml/badge.svg)](https://github.com/LouisYouYou/ai-company-os/actions/workflows/ci.yml)
+
 **AI 驅動的公司作業系統** — 以 Claude Code、MCP、Ollama 驅動的多代理任務中心與 CEO 核准工作流
 
 Next.js 16.5 · TypeScript strict · Tailwind v4 · shadcn/ui · SQLite (better-sqlite3)

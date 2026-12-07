@@ -213,6 +213,11 @@ export function TaskList({ refresh }: TaskListProps) {
                     修改模式
                   </span>
                 )}
+                {task.mode === "analysis" && (
+                  <span className="text-xs bg-sky-50 dark:bg-sky-950 text-sky-600 dark:text-sky-400 px-1.5 py-0.5 rounded">
+                    分析模式
+                  </span>
+                )}
                 {task.require_codex_review && (
                   <span className="text-xs bg-purple-50 dark:bg-purple-950 text-purple-600 dark:text-purple-400 px-1.5 py-0.5 rounded">
                     Codex 審查

@@ -13,6 +13,34 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
+// Client-side mirror of hybridRouter.ts routing rules — used for live preview only
+const CODE_KW     = /程式碼|code|function|bug|error|typescript|javascript|python|api|debug|refactor/i;
+const RESEARCH_KW = /研究|分析|investigate|analysis|report|compare|survey|deep/i;
+const DOCUMENT_KW = /摘要|summary|文件|document|classify|分類|draft|translation/i;
+
+interface RoutePreview { engine: string; model?: string }
+
+function previewRoute(form: {
+  title: string; description: string; mode: string;
+  ai_engine: string; require_codex_review: boolean; local_only: boolean;
+}): RoutePreview | null {
+  if (form.ai_engine !== "AUTO") return null;
+  const text = `${form.title} ${form.description}`;
+  if (form.local_only) {
+    const model = CODE_KW.test(text) ? "qwen2.5-coder:7b" : RESEARCH_KW.test(text) ? "qwen3:14b" : "qwen3.5:latest";
+    return { engine: "OLLAMA", model };
+  }
+  if (form.mode === "modify" || form.require_codex_review) return { engine: "CLAUDE" };
+  if (form.mode === "analysis") {
+    return RESEARCH_KW.test(text) ? { engine: "OLLAMA", model: "qwen3:14b" } : { engine: "CLAUDE" };
+  }
+  if (form.mode === "readonly") {
+    if (CODE_KW.test(text))     return { engine: "OLLAMA", model: "qwen2.5-coder:7b" };
+    if (DOCUMENT_KW.test(text)) return { engine: "OLLAMA", model: "qwen3.5:latest" };
+  }
+  return { engine: "CLAUDE" };
+}
+
 interface TaskFormProps {
   projects: { id: string; type: string }[];
   departments: { id: string; name: string }[];
@@ -179,6 +207,17 @@ export function TaskForm({ projects, departments, onSuccess }: TaskFormProps) {
             本地推論：任務由 127.0.0.1:11434 執行，不傳送至雲端
           </p>
         )}
+        {/* Live routing preview for AUTO mode */}
+        {form.ai_engine === "AUTO" && (() => {
+          const preview = previewRoute(form);
+          if (!preview) return null;
+          const isOllama = preview.engine === "OLLAMA";
+          return (
+            <p className={`text-xs mt-1 ${isOllama ? "text-violet-600 dark:text-violet-400" : "text-blue-600 dark:text-blue-400"}`}>
+              → 預計路由至 {preview.engine}{preview.model ? ` (${preview.model})` : ""}
+            </p>
+          );
+        })()}
       </div>
 
       {form.ai_engine === "OLLAMA" && (

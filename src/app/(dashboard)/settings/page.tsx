@@ -1,9 +1,11 @@
+import { Suspense } from "react";
 import { Header } from "@/components/layout/Header";
 import { PATHS } from "@/lib/config";
 import { getCompanyInfo } from "@/lib/adapters/company";
 import { getAgentStats } from "@/lib/adapters/agents";
 import { getSkillStats } from "@/lib/adapters/skills";
-import { ShieldCheck, Server, Folder, Terminal } from "lucide-react";
+import { OllamaStatusPanel } from "@/components/dashboard/OllamaStatusPanel";
+import { ShieldCheck, Server, Folder, Terminal, Cpu } from "lucide-react";
 
 const CLI_VERSIONS = [
   { name: "Node.js", version: "v24.14.0", path: "node" },
@@ -120,6 +122,21 @@ export default function SettingsPage() {
               </tbody>
             </table>
           </div>
+        </section>
+
+        {/* Ollama local AI status */}
+        <section>
+          <h2 className="text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-3 flex items-center gap-1.5">
+            <Cpu className="size-3.5" />
+            Ollama 本地 AI 狀態
+          </h2>
+          <Suspense fallback={
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-4 text-xs text-zinc-400 text-center">
+              載入中...
+            </div>
+          }>
+            <OllamaStatusPanel />
+          </Suspense>
         </section>
 
         {/* Runtime stats */}

@@ -16,6 +16,10 @@ interface Task {
   approval_required: boolean;
   approved_by?: string;
   require_codex_review: boolean;
+  ai_engine?: string;
+  ollama_model?: string;
+  local_only?: boolean;
+  execution_result?: string;
   created_at: string;
   updated_at: string;
 }
@@ -142,6 +146,22 @@ export function TaskList({ refresh }: TaskListProps) {
                     Codex 審查
                   </span>
                 )}
+                {task.ai_engine === "OLLAMA" && (
+                  <span className="text-xs bg-violet-50 dark:bg-violet-950 text-violet-600 dark:text-violet-400 px-1.5 py-0.5 rounded">
+                    Ollama{task.ollama_model ? ` · ${task.ollama_model.split(":")[0]}` : ""}
+                  </span>
+                )}
+                {task.ai_engine === "CODEX" && (
+                  <span className="text-xs bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 px-1.5 py-0.5 rounded">
+                    Codex
+                  </span>
+                )}
+                {task.local_only && (
+                  <span className="text-xs bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 px-1.5 py-0.5 rounded">
+                    Local-only
+                  </span>
+                )}
+                <OllamaTpsTag executionResult={task.execution_result} />
               </div>
               <p className="text-sm font-medium text-zinc-800 dark:text-zinc-200 truncate">{task.title}</p>
               {task.description && (
@@ -338,4 +358,23 @@ function TaskActions({ task, busy, currentAction, onAction, onRun, onViewDetail 
     default:
       return null;
   }
+}
+
+function OllamaTpsTag({ executionResult }: { executionResult?: string }) {
+  if (!executionResult) return null;
+  let tps: number | null = null;
+  try {
+    const result = JSON.parse(executionResult) as { provider?: string; tokenUsage?: { tokensPerSecond?: number } };
+    if (result.provider === "OLLAMA" && result.tokenUsage?.tokensPerSecond) {
+      tps = result.tokenUsage.tokensPerSecond;
+    }
+  } catch {
+    // ignore parse errors
+  }
+  if (!tps) return null;
+  return (
+    <span className="text-xs text-violet-500 dark:text-violet-400 font-mono">
+      {tps} tok/s
+    </span>
+  );
 }

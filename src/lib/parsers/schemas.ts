@@ -98,6 +98,8 @@ export const TaskStatusSchema = z.enum([
   "TIMED_OUT",
 ]);
 
+export const AiEngineSchema = z.enum(["AUTO", "CLAUDE", "CODEX", "OLLAMA"]);
+
 export const CreateTaskSchema = z.object({
   title: z.string().min(1).max(200),
   description: z.string().optional(),
@@ -107,8 +109,12 @@ export const CreateTaskSchema = z.object({
   skill_id: z.string().optional(),
   mode: TaskModeSchema.default("readonly"),
   require_codex_review: z.boolean().default(false),
+  ai_engine: AiEngineSchema.default("AUTO"),
+  ollama_model: z.string().optional(),
+  local_only: z.boolean().default(false),
 });
 
+export type AiEngine = z.infer<typeof AiEngineSchema>;
 export type CreateTask = z.infer<typeof CreateTaskSchema>;
 export type TaskStatus = z.infer<typeof TaskStatusSchema>;
 export type TaskMode = z.infer<typeof TaskModeSchema>;

@@ -26,6 +26,9 @@ export interface Task {
   started_at?: string;
   completed_at?: string;
   execution_result?: string;  // JSON-serialized TaskResult
+  ai_engine?: string;         // AiEngine: AUTO | CLAUDE | CODEX | OLLAMA
+  ollama_model?: string;      // specific Ollama model override
+  local_only?: boolean;       // forbid cloud fallback
 }
 
 export type { TaskResult } from "./validator";
@@ -33,7 +36,7 @@ export type { TaskResult } from "./validator";
 export interface ExecutionLog {
   id: string;
   task_id: string;
-  cli: "claude" | "codex";
+  cli: "claude" | "codex" | "ollama";
   command: string;
   exit_code?: number;
   output?: string;
@@ -103,11 +106,14 @@ function initSchema(db: Database.Database) {
     );
   `);
 
-  // Schema migration: add execution_result column if it doesn't exist yet
-  try {
-    db.exec(`ALTER TABLE tasks ADD COLUMN execution_result TEXT`);
-  } catch {
-    // Column already exists — safe to ignore
+  const migrations = [
+    `ALTER TABLE tasks ADD COLUMN execution_result TEXT`,
+    `ALTER TABLE tasks ADD COLUMN ai_engine TEXT DEFAULT 'AUTO'`,
+    `ALTER TABLE tasks ADD COLUMN ollama_model TEXT`,
+    `ALTER TABLE tasks ADD COLUMN local_only INTEGER DEFAULT 0`,
+  ];
+  for (const sql of migrations) {
+    try { db.exec(sql); } catch { /* column already exists */ }
   }
 }
 
@@ -132,12 +138,13 @@ export function createTask(data: Omit<Task, "id" | "created_at" | "updated_at">)
   };
 
   db.prepare(`
-    INSERT INTO tasks (id, title, description, project_id, department, agent_id, skill_id, mode, require_codex_review, status, approval_required, approved_by, approved_at, created_at, updated_at, started_at, completed_at)
-    VALUES (@id, @title, @description, @project_id, @department, @agent_id, @skill_id, @mode, @require_codex_review, @status, @approval_required, @approved_by, @approved_at, @created_at, @updated_at, @started_at, @completed_at)
+    INSERT INTO tasks (id, title, description, project_id, department, agent_id, skill_id, mode, require_codex_review, status, approval_required, approved_by, approved_at, created_at, updated_at, started_at, completed_at, ai_engine, ollama_model, local_only)
+    VALUES (@id, @title, @description, @project_id, @department, @agent_id, @skill_id, @mode, @require_codex_review, @status, @approval_required, @approved_by, @approved_at, @created_at, @updated_at, @started_at, @completed_at, @ai_engine, @ollama_model, @local_only)
   `).run({
     ...task,
     require_codex_review: task.require_codex_review ? 1 : 0,
     approval_required: task.approval_required ? 1 : 0,
+    local_only: task.local_only ? 1 : 0,
     description: task.description ?? null,
     project_id: task.project_id ?? null,
     department: task.department ?? null,
@@ -147,6 +154,8 @@ export function createTask(data: Omit<Task, "id" | "created_at" | "updated_at">)
     approved_at: task.approved_at ?? null,
     started_at: task.started_at ?? null,
     completed_at: task.completed_at ?? null,
+    ai_engine: task.ai_engine ?? "AUTO",
+    ollama_model: task.ollama_model ?? null,
   });
 
   return task;
@@ -233,5 +242,6 @@ function rowToTask(row: Record<string, unknown>): Task {
     ...row,
     require_codex_review: row.require_codex_review === 1,
     approval_required: row.approval_required === 1,
+    local_only: row.local_only === 1,
   } as Task;
 }

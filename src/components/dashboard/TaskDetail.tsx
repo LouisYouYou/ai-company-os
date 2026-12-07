@@ -266,6 +266,52 @@ function ExecutionResultPanel({ result }: { result: TaskResult }) {
           : "ℹ 程序完成，驗收略過"}
       </div>
 
+      {/* Ollama token metrics */}
+      {result.provider === "OLLAMA" && (
+        <div className="rounded-lg bg-violet-50 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-800 px-3 py-2">
+          <div className="text-xs font-semibold text-violet-600 dark:text-violet-400 mb-1.5">本地 AI 推論指標</div>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="text-zinc-400">Provider</span>
+              <span className="font-mono text-violet-600 dark:text-violet-400">Ollama</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-zinc-400">模型</span>
+              <span className="font-mono text-violet-600 dark:text-violet-400 truncate">{result.modelId ?? "—"}</span>
+            </div>
+            {result.tokenUsage && (
+              <>
+                <div className="flex items-center gap-2">
+                  <span className="text-zinc-400">速度</span>
+                  <span className="font-mono font-semibold text-violet-700 dark:text-violet-300">
+                    {result.tokenUsage.tokensPerSecond} tok/s
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-zinc-400">總耗時</span>
+                  <span className="font-mono text-zinc-600 dark:text-zinc-400">
+                    {(result.tokenUsage.totalDurationMs / 1000).toFixed(1)}s
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-zinc-400">輸入 tokens</span>
+                  <span className="font-mono text-zinc-600 dark:text-zinc-400">{result.tokenUsage.promptTokens}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-zinc-400">輸出 tokens</span>
+                  <span className="font-mono text-zinc-600 dark:text-zinc-400">{result.tokenUsage.completionTokens}</span>
+                </div>
+              </>
+            )}
+            {result.localOnly && (
+              <div className="col-span-2 text-xs text-emerald-600 dark:text-emerald-400 mt-0.5">
+                Local-only：已確認未轉送至雲端
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Changed files */}
       {result.changedFiles.length > 0 && (
         <div>

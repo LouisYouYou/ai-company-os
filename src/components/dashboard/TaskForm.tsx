@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -23,6 +23,7 @@ export function TaskForm({ projects, departments, onSuccess }: TaskFormProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const [ollamaModels, setOllamaModels] = useState<string[]>([]);
 
   const [form, setForm] = useState({
     title: "",
@@ -31,7 +32,23 @@ export function TaskForm({ projects, departments, onSuccess }: TaskFormProps) {
     department: "",
     mode: "readonly" as "readonly" | "analysis" | "modify",
     require_codex_review: false,
+    ai_engine: "AUTO" as "AUTO" | "CLAUDE" | "CODEX" | "OLLAMA",
+    ollama_model: "",
+    local_only: false,
   });
+
+  useEffect(() => {
+    if (form.ai_engine !== "OLLAMA") return;
+    fetch("/api/ollama/models")
+      .then((r) => r.json())
+      .then((d) => {
+        const names = (d.models ?? [])
+          .filter((m: { isCompatible: boolean }) => m.isCompatible)
+          .map((m: { name: string }) => m.name);
+        setOllamaModels(names);
+      })
+      .catch(() => setOllamaModels([]));
+  }, [form.ai_engine]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -40,17 +57,23 @@ export function TaskForm({ projects, departments, onSuccess }: TaskFormProps) {
     setSuccess(false);
 
     try {
+      const payload = {
+        ...form,
+        ollama_model: form.ollama_model || undefined,
+        project_id: form.project_id || undefined,
+        department: form.department || undefined,
+      };
       const res = await fetch("/api/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || "建立失敗");
       } else {
         setSuccess(true);
-        setForm({ title: "", description: "", project_id: "", department: "", mode: "readonly", require_codex_review: false });
+        setForm({ title: "", description: "", project_id: "", department: "", mode: "readonly", require_codex_review: false, ai_engine: "AUTO", ollama_model: "", local_only: false });
         onSuccess?.();
       }
     } catch {
@@ -137,6 +160,63 @@ export function TaskForm({ projects, departments, onSuccess }: TaskFormProps) {
           </p>
         )}
       </div>
+
+      <div className="space-y-1.5">
+        <Label className="text-xs">AI 引擎</Label>
+        <Select value={form.ai_engine} onValueChange={(v) => setForm({ ...form, ai_engine: v as typeof form.ai_engine, ollama_model: "", local_only: false })}>
+          <SelectTrigger className="text-sm">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="AUTO">AUTO（自動路由）</SelectItem>
+            <SelectItem value="CLAUDE">Claude Code</SelectItem>
+            <SelectItem value="CODEX">Codex CLI</SelectItem>
+            <SelectItem value="OLLAMA">Ollama 本地模型</SelectItem>
+          </SelectContent>
+        </Select>
+        {form.ai_engine === "OLLAMA" && (
+          <p className="text-xs text-violet-600 dark:text-violet-400 mt-1">
+            本地推論：任務由 127.0.0.1:11434 執行，不傳送至雲端
+          </p>
+        )}
+      </div>
+
+      {form.ai_engine === "OLLAMA" && (
+        <>
+          <div className="space-y-1.5">
+            <Label className="text-xs">本地模型</Label>
+            <Select value={form.ollama_model} onValueChange={(v) => setForm({ ...form, ollama_model: v ?? "" })}>
+              <SelectTrigger className="text-sm">
+                <SelectValue placeholder="自動選擇（依任務類型）" />
+              </SelectTrigger>
+              <SelectContent>
+                {ollamaModels.length === 0 ? (
+                  <SelectItem value="" disabled>載入模型清單中...</SelectItem>
+                ) : (
+                  ollamaModels.map((name) => (
+                    <SelectItem key={name} value={name}>
+                      <span className="font-mono text-xs">{name}</span>
+                    </SelectItem>
+                  ))
+                )}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              id="local_only"
+              checked={form.local_only}
+              onChange={(e) => setForm({ ...form, local_only: e.target.checked })}
+              className="size-4 rounded"
+            />
+            <Label htmlFor="local_only" className="text-xs cursor-pointer">
+              Local-only（禁止 Cloud fallback，資料不離開本機）
+            </Label>
+          </div>
+        </>
+      )}
 
       <div className="flex items-center gap-2">
         <input

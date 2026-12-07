@@ -6,6 +6,9 @@ import { getProjectById } from "@/lib/adapters/projects";
 import { CODEX_READONLY_FLAG } from "@/lib/execution/whitelist";
 import { snapshotProject, validateTaskResult } from "@/lib/execution/validator";
 import { getTaskTimeout, CODEX_REVIEW_TIMEOUT } from "@/lib/execution/timeouts";
+import { routeTask } from "@/lib/execution/hybridRouter";
+import { getOllamaProvider } from "@/lib/ollama/provider";
+import { acquireOllamaSlot } from "@/lib/ollama/concurrencyGate";
 import type { Task, TaskResult } from "@/lib/execution/queue";
 import path from "path";
 import fs from "fs";
@@ -97,7 +100,42 @@ export async function POST(
 
   const taskTimeoutMs = getTaskTimeout(task.mode);
 
-  // Start background execution (non-blocking — returns immediately)
+  // Determine which AI engine to use
+  const decision = routeTask(task);
+  addExecutionLog({
+    task_id: id,
+    cli: "claude",
+    command: "[ROUTER]",
+    exit_code: undefined,
+    output: `🔀 引擎路由：${decision.engine}${decision.modelId ? ` (${decision.modelId})` : ""}\n原因：${decision.reason}`,
+  });
+
+  // Ollama local path
+  if (decision.engine === "OLLAMA") {
+    if (task.mode === "modify") {
+      updateTaskStatus(id, "FAILED", { completed_at: new Date().toISOString() });
+      return NextResponse.json(
+        { error: "Ollama 本地模型不支援 modify 模式（無法執行檔案 I/O）。請改用 Claude 或 CODEX。" },
+        { status: 403 }
+      );
+    }
+
+    // Run Ollama task asynchronously (non-blocking response already sent below)
+    runOllamaTask(task, id, decision.modelId ?? "qwen3.5:latest", startedAt, taskTimeoutMs).catch((err) => {
+      addExecutionLog({
+        task_id: id,
+        cli: "ollama",
+        command: "[ERROR]",
+        exit_code: -1,
+        output: `Ollama 任務發生未預期錯誤：${err instanceof Error ? err.message : String(err)}`,
+      });
+      updateTaskStatus(id, "FAILED", { completed_at: new Date().toISOString() });
+    });
+
+    return NextResponse.json({ started: true, task_id: id, engine: "OLLAMA" }, { status: 202 });
+  }
+
+  // Claude / Codex path (original)
   startCliBackground("claude", args, id, {
     cwd,
     timeoutMs: taskTimeoutMs,
@@ -274,4 +312,127 @@ function startCodexReview(task: Task, cwd: string | undefined, priorResult: Task
       updateTaskStatus(task.id, finalStatus, { completed_at: new Date().toISOString() });
     },
   });
+}
+
+async function runOllamaTask(
+  task: Task,
+  taskId: string,
+  modelId: string,
+  startedAt: string,
+  timeoutMs: number
+): Promise<void> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  addExecutionLog({
+    task_id: taskId,
+    cli: "ollama",
+    command: `[START] ollama chat ${modelId}`,
+    exit_code: undefined,
+    output: `🤖 Ollama 開始本地推論\n模型：${modelId}\n任務：${task.title}`,
+  });
+
+  const release = await acquireOllamaSlot();
+  const finishedAt = new Date().toISOString();
+  let content = "";
+  let metrics = null;
+
+  try {
+    const provider = getOllamaProvider();
+    const result = await provider.chat(
+      {
+        model: modelId,
+        messages: [{ role: "user", content: buildOllamaPrompt(task) }],
+      },
+      controller.signal
+    );
+    content = result.content;
+    metrics = result.metrics;
+    clearTimeout(timer);
+  } catch (err) {
+    clearTimeout(timer);
+    const isTimeout = err instanceof Error && err.name === "AbortError";
+    const errMsg = isTimeout ? `⏰ Ollama 任務逾時（超過 ${Math.round(timeoutMs / 60000)} 分鐘）` : `Ollama 錯誤：${err instanceof Error ? err.message : String(err)}`;
+
+    addExecutionLog({
+      task_id: taskId,
+      cli: "ollama",
+      command: "[ERROR]",
+      exit_code: isTimeout ? -2 : -1,
+      output: errMsg,
+    });
+
+    const taskResult: TaskResult = {
+      requestedMode: task.mode,
+      effectiveMode: task.mode,
+      executionStatus: isTimeout ? "TIMEOUT" : "FAILED",
+      validationStatus: "FAILED",
+      reviewStatus: "SKIPPED",
+      exitCode: isTimeout ? -2 : -1,
+      startedAt,
+      finishedAt,
+      changedFiles: [],
+      artifacts: [],
+      blockedReasons: [errMsg],
+      provider: "OLLAMA",
+      modelId,
+    };
+    updateTaskResult(taskId, taskResult);
+    updateTaskStatus(taskId, isTimeout ? "TIMED_OUT" : "FAILED", { completed_at: finishedAt });
+    return;
+  } finally {
+    release();
+  }
+
+  // Success path
+  addExecutionLog({
+    task_id: taskId,
+    cli: "ollama",
+    command: `[COMPLETE] ${modelId}`,
+    exit_code: 0,
+    output: metrics
+      ? `完成 | ${metrics.tokensPerSecond} tok/s | ${Math.round(metrics.totalDurationMs / 1000)}s\n---\n${content.slice(0, 2000)}`
+      : content.slice(0, 2000),
+  });
+
+  const taskResult: TaskResult = {
+    requestedMode: task.mode,
+    effectiveMode: task.mode,
+    executionStatus: "SUCCESS",
+    validationStatus: "SKIPPED",  // Ollama tasks don't modify files
+    reviewStatus: "SKIPPED",
+    exitCode: 0,
+    startedAt,
+    finishedAt,
+    changedFiles: [],
+    artifacts: [],
+    blockedReasons: [],
+    provider: "OLLAMA",
+    modelId,
+    tokenUsage: metrics ?? undefined,
+    output: content.slice(0, 10000),
+    localOnly: task.local_only,
+  };
+
+  updateTaskResult(taskId, taskResult);
+  updateTaskStatus(taskId, "COMPLETED", { completed_at: finishedAt });
+}
+
+function buildOllamaPrompt(task: Task): string {
+  const parts = [
+    `你是 AI 公司的 AI Agent，正在執行以下任務。`,
+    ``,
+    `任務 ID: ${task.id}`,
+    `任務標題: ${task.title}`,
+    `工作模式: ${task.mode}（唯讀/分析，不修改任何檔案）`,
+  ];
+  if (task.description?.trim()) {
+    parts.push(``, `任務說明:`, task.description.trim());
+  }
+  parts.push(
+    ``,
+    `【限制】本任務由本地 AI 模型執行，請提供結構化分析報告。不執行任何程式碼、不修改檔案。`,
+    `請用繁體中文回答。`
+  );
+  return parts.join("\n");
 }

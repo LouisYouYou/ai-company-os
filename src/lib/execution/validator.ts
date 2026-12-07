@@ -7,6 +7,15 @@ export interface ProjectSnapshot {
   isGitRepo: boolean;
 }
 
+export interface TokenMetrics {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  tokensPerSecond: number;
+  totalDurationMs: number;
+  loadDurationMs: number;
+}
+
 export interface TaskResult {
   requestedMode: string;
   effectiveMode: string;
@@ -19,6 +28,12 @@ export interface TaskResult {
   changedFiles: string[];
   artifacts: string[];
   blockedReasons: string[];
+  // Ollama / hybrid engine fields (optional — backward-compatible with old tasks)
+  provider?: "CLAUDE" | "CODEX" | "OLLAMA";
+  modelId?: string;
+  tokenUsage?: TokenMetrics;
+  localOnly?: boolean;
+  output?: string;
 }
 
 export function snapshotProject(cwd: string): ProjectSnapshot {

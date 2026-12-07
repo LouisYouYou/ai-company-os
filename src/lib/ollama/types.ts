@@ -18,6 +18,9 @@ export interface OllamaChatRequest {
   model: string;
   messages: OllamaChatMessage[];
   stream?: boolean;
+  // think: false disables Qwen3 extended thinking (top-level Ollama param, not in options)
+  // Speeds up simple tasks significantly (125s → ~10s for summaries)
+  think?: boolean;
   format?: Record<string, unknown>;
   options?: {
     num_ctx?: number;

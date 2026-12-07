@@ -132,7 +132,8 @@ test("T03 — Ollama 任務：繁體中文摘要（via Dashboard API）", async 
   const r = await apiPost("/api/ollama/chat", {
     model: "qwen3.5:latest",
     messages: [{ role: "user", content: "用 2 句話摘要：台灣是東亞島嶼，半導體產業舉足輕重。" }],
-  }, 300_000);
+    think: false,  // disable Qwen3 thinking for speed (125s → ~10s)
+  }, 60_000);
   assert.ok(r.ok, `chat failed: HTTP ${r.status} — ${JSON.stringify(r.data)}`);
   assert.ok(typeof r.data.content === "string" && r.data.content.length > 0, "content 應非空");
   assert.ok(r.data.metrics?.tokensPerSecond > 0, "應有 tok/s 指標");
@@ -144,6 +145,7 @@ test("T04 — Ollama structured output：JSON 任務分類", async () => {
   const r = await apiPost("/api/ollama/chat", {
     model: "qwen3.5:latest",
     messages: [{ role: "user", content: '將以下任務分類並回傳 JSON：「修復登入頁面的按鈕樣式錯誤」。只回傳純 JSON。' }],
+    think: false,  // disable Qwen3 thinking for speed (83s → ~5s)
     format: {
       type: "object",
       properties: {
@@ -152,7 +154,7 @@ test("T04 — Ollama structured output：JSON 任務分類", async () => {
       },
       required: ["category", "priority"],
     },
-  }, 300_000);
+  }, 60_000);
   assert.ok(r.ok, `chat failed: ${r.status}`);
   let parsed;
   try { parsed = JSON.parse(r.data.content.trim()); } catch {

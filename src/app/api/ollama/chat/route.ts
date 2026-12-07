@@ -10,6 +10,8 @@ const ChatRequestSchema = z.object({
     role: z.enum(["system", "user", "assistant"]),
     content: z.string(),
   })),
+  // think: false disables Qwen3 extended thinking (much faster for simple tasks)
+  think: z.boolean().optional(),
   format: z.record(z.string(), z.unknown()).optional(),
   options: z.object({
     num_ctx: z.number().optional(),
@@ -27,7 +29,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "輸入驗證失敗", details: parsed.error.flatten() }, { status: 400 });
     }
 
-    const { messages, format, options } = parsed.data;
+    const { messages, think, format, options } = parsed.data;
     const compatibleModels = getCompatibleModels();
     if (compatibleModels.length === 0) {
       return NextResponse.json({ error: "目前沒有相容的本地模型" }, { status: 503 });
@@ -40,7 +42,7 @@ export async function POST(req: NextRequest) {
       const provider = getOllamaProvider();
       // Pass req.signal so client disconnects abort the in-flight Ollama request
       // and release the concurrency slot promptly (prevents zombie requests).
-      const result = await provider.chat({ model: modelName, messages, format, options }, req.signal);
+      const result = await provider.chat({ model: modelName, messages, think, format, options }, req.signal);
       return NextResponse.json({
         content: result.content,
         thinking: result.thinking,

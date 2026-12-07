@@ -49,8 +49,10 @@ interface TaskFormProps {
 
 export function TaskForm({ projects, departments, onSuccess }: TaskFormProps) {
   const [loading, setLoading] = useState(false);
+  const [loadingRun, setLoadingRun] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const [successMsg, setSuccessMsg] = useState("任務建立成功！");
   const [ollamaModels, setOllamaModels] = useState<string[]>([]);
 
   const [form, setForm] = useState({
@@ -78,36 +80,60 @@ export function TaskForm({ projects, departments, onSuccess }: TaskFormProps) {
       .catch(() => setOllamaModels([]));
   }, [form.ai_engine]);
 
+  const EMPTY_FORM = { title: "", description: "", project_id: "", department: "", mode: "readonly" as const, require_codex_review: false, ai_engine: "AUTO" as const, ollama_model: "", local_only: false };
+
+  async function buildPayload() {
+    return { ...form, ollama_model: form.ollama_model || undefined, project_id: form.project_id || undefined, department: form.department || undefined };
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
     setError(null);
     setSuccess(false);
-
     try {
-      const payload = {
-        ...form,
-        ollama_model: form.ollama_model || undefined,
-        project_id: form.project_id || undefined,
-        department: form.department || undefined,
-      };
-      const res = await fetch("/api/tasks", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      const res = await fetch("/api/tasks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(await buildPayload()) });
       const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || "建立失敗");
-      } else {
-        setSuccess(true);
-        setForm({ title: "", description: "", project_id: "", department: "", mode: "readonly", require_codex_review: false, ai_engine: "AUTO", ollama_model: "", local_only: false });
-        onSuccess?.();
-      }
+      if (!res.ok) { setError(data.error || "建立失敗"); return; }
+      setSuccessMsg("任務建立成功！");
+      setSuccess(true);
+      setForm(EMPTY_FORM);
+      onSuccess?.();
     } catch {
       setError("網路錯誤，請稍後再試");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleCreateAndRun() {
+    setLoadingRun(true);
+    setError(null);
+    setSuccess(false);
+    try {
+      // Step 1: create
+      const createRes = await fetch("/api/tasks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(await buildPayload()) });
+      const createData = await createRes.json();
+      if (!createRes.ok) { setError(createData.error || "建立失敗"); return; }
+      const taskId: string = createData.task.id;
+
+      // Step 2: submit (DRAFT → QUEUED)
+      const submitRes = await fetch(`/api/tasks/${taskId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "submit" }) });
+      if (!submitRes.ok) { setError("提交失敗，任務已建立為草稿"); return; }
+
+      // Step 3: run (QUEUED → RUNNING)
+      const runRes = await fetch(`/api/tasks/${taskId}/run`, { method: "POST" });
+      const runData = await runRes.json();
+      if (!runRes.ok) { setError(runData.error || "啟動失敗，任務已進入佇列"); return; }
+
+      setSuccessMsg(`任務已啟動（${taskId.slice(0, 8)}）`);
+      setSuccess(true);
+      setForm(EMPTY_FORM);
+      onSuccess?.();
+    } catch {
+      setError("網路錯誤，請稍後再試");
+    } finally {
+      setLoadingRun(false);
     }
   }
 
@@ -276,12 +302,24 @@ export function TaskForm({ projects, departments, onSuccess }: TaskFormProps) {
 
       {success && (
         <div className="rounded-md bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 p-3 text-xs text-emerald-600 dark:text-emerald-400">
-          任務建立成功！
+          {successMsg}
         </div>
       )}
 
       <div className="flex justify-end gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800">
-        <Button type="submit" disabled={loading || !form.title} size="sm">
+        {form.mode !== "modify" && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={loading || loadingRun || !form.title}
+            onClick={handleCreateAndRun}
+            className="text-blue-600 border-blue-300 hover:bg-blue-50 dark:border-blue-700 dark:hover:bg-blue-950 dark:text-blue-400"
+          >
+            {loadingRun ? "執行中..." : "▶ 建立並執行"}
+          </Button>
+        )}
+        <Button type="submit" disabled={loading || loadingRun || !form.title} size="sm">
           {loading ? "建立中..." : "建立任務"}
         </Button>
       </div>

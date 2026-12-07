@@ -356,10 +356,16 @@ function ExecutionResultPanel({ result }: { result: TaskResult }) {
         );
       })()}
 
-      {/* Ollama task output (full AI response) */}
-      {result.provider === "OLLAMA" && result.output && (
+      {/* Task output (AI response for Ollama; CLI output for Claude/Codex) */}
+      {result.output && result.output.trim().length > 0 && (
         <div>
-          <div className="text-xs font-semibold text-violet-600 dark:text-violet-400 mb-1.5">AI 回應內容</div>
+          <div className={`text-xs font-semibold mb-1.5 ${
+            result.provider === "OLLAMA"
+              ? "text-violet-600 dark:text-violet-400"
+              : "text-zinc-500 dark:text-zinc-400"
+          }`}>
+            {result.provider === "OLLAMA" ? "AI 回應內容" : "執行輸出"}
+          </div>
           <pre className="text-xs font-mono text-zinc-600 dark:text-zinc-300 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded px-3 py-2 whitespace-pre-wrap break-words max-h-96 overflow-y-auto leading-relaxed">
             {result.output}
           </pre>

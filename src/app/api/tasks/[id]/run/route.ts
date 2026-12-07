@@ -183,6 +183,7 @@ export async function POST(
         changedFiles: check.changedFiles,
         artifacts: [],
         blockedReasons: check.blockedReasons,
+        output: output.slice(0, 10000),  // save Claude output for display in TaskDetail
       };
 
       updateTaskResult(id, taskResult);

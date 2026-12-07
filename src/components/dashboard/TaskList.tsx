@@ -36,6 +36,7 @@ export function TaskList({ refresh }: TaskListProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filterStatus, setFilterStatus] = useState<string | null>(null);
   const [filterEngine, setFilterEngine] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
 
   const fetchTasks = useCallback(async () => {
     try {
@@ -106,6 +107,7 @@ export function TaskList({ refresh }: TaskListProps) {
     );
   }
 
+  const q = searchQuery.trim().toLowerCase();
   const visibleTasks = tasks.filter((t) => {
     if (filterStatus && t.status !== filterStatus) return false;
     if (filterEngine) {
@@ -113,13 +115,28 @@ export function TaskList({ refresh }: TaskListProps) {
       if (filterEngine === "OLLAMA" && engine !== "OLLAMA") return false;
       if (filterEngine === "CLAUDE" && engine !== "CLAUDE" && engine !== "AUTO") return false;
     }
+    if (q && !t.title.toLowerCase().includes(q) && !t.description?.toLowerCase().includes(q)) return false;
     return true;
   });
 
-  const hasActiveFilter = filterStatus !== null || filterEngine !== null;
+  const hasActiveFilter = filterStatus !== null || filterEngine !== null || q.length > 0;
 
   return (
     <div className="space-y-2">
+      {/* Search input */}
+      <div className="relative mb-1">
+        <input
+          type="text"
+          placeholder="搜尋任務標題或說明..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          className="w-full text-sm bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 py-2 pl-8 text-zinc-700 dark:text-zinc-300 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-400 dark:focus:ring-blue-600"
+        />
+        <svg className="absolute left-2.5 top-2.5 size-3.5 text-zinc-400 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+        </svg>
+      </div>
+
       {/* Stats row — click to filter by status */}
       {Object.keys(stats).length > 0 && (
         <div className="flex flex-wrap items-center gap-2 mb-3">
@@ -156,7 +173,7 @@ export function TaskList({ refresh }: TaskListProps) {
             ))}
             {hasActiveFilter && (
               <button
-                onClick={() => { setFilterStatus(null); setFilterEngine(null); }}
+                onClick={() => { setFilterStatus(null); setFilterEngine(null); setSearchQuery(""); }}
                 className="text-xs text-zinc-400 hover:text-zinc-600 px-2 py-1 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
               >
                 清除篩選
@@ -176,7 +193,7 @@ export function TaskList({ refresh }: TaskListProps) {
       {visibleTasks.length === 0 && hasActiveFilter && (
         <div className="text-xs text-zinc-400 py-8 text-center">
           目前篩選條件無符合任務。
-          <button onClick={() => { setFilterStatus(null); setFilterEngine(null); }} className="ml-1 underline hover:text-zinc-600">清除篩選</button>
+          <button onClick={() => { setFilterStatus(null); setFilterEngine(null); setSearchQuery(""); }} className="ml-1 underline hover:text-zinc-600">清除篩選</button>
         </div>
       )}
 

@@ -227,6 +227,12 @@ function isImageFile(name: string): boolean {
   return dot !== -1 && IMAGE_EXTS.has(name.slice(dot).toLowerCase());
 }
 
+const VISION_MODEL_PATTERNS = ["llava", "moondream", "minicpm-v", "minicpm_v", "pixtral", "bakllava", "cogvlm", "internvl", "phi3-vision", "phi-3-vision", ":vision"];
+function isVisionModel(modelId: string): boolean {
+  const id = modelId.toLowerCase();
+  return VISION_MODEL_PATTERNS.some((p) => id.includes(p));
+}
+
 interface AttachmentContext {
   textBlock: string;      // injected into prompt text for all engines
   imageBase64s: string[]; // base64 strings for Ollama vision
@@ -396,13 +402,18 @@ async function runOllamaTask(
 
   try {
     const provider = getOllamaProvider();
+    const visionCapable = isVisionModel(modelId);
+    const imagesPayload = visionCapable ? attCtx.imageBase64s : [];
+    const noVisionNote = !visionCapable && attCtx.imageBase64s.length > 0
+      ? `\n\n⚠️ ${attCtx.imageBase64s.length} 張圖片已附加，但 ${modelId} 不支援視覺推論，圖片內容將略過。如需圖片分析，請安裝並選擇視覺模型（如 llava、moondream）。`
+      : "";
     const result = await provider.chat(
       {
         model: modelId,
         messages: [{
           role: "user",
-          content: buildOllamaPrompt(task, attCtx.textBlock),
-          ...(attCtx.imageBase64s.length > 0 ? { images: attCtx.imageBase64s } : {}),
+          content: buildOllamaPrompt(task, attCtx.textBlock + noVisionNote),
+          ...(imagesPayload.length > 0 ? { images: imagesPayload } : {}),
         }],
         think: false,  // disable Qwen3 extended thinking for routine tasks (125s → ~2s)
       },

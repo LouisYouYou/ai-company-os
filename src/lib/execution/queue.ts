@@ -123,7 +123,8 @@ function newId(prefix: string): string {
   const now = new Date();
   const date = now.toISOString().slice(0, 10);
   const ms = Date.now().toString().slice(-6);
-  return `${prefix}-${date}-${ms}`;
+  const rnd = Math.random().toString(36).slice(2, 6);
+  return `${prefix}-${date}-${ms}-${rnd}`;
 }
 
 export function createTask(data: Omit<Task, "id" | "created_at" | "updated_at">): Task {

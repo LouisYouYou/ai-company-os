@@ -1,9 +1,10 @@
 import type { OllamaModelInfo } from "./types";
 
 // Static registry of known models for the Hybrid Router.
-// Updated after OLLAMA-BENCHMARK.md results are available.
-// safetensors/nvfp4 models are marked experimental: true, isCompatible: false
-// until benchmark confirms they work with /api/chat.
+// Benchmark confirmed 2026-12-07 (see .ai-company/reports/OLLAMA-BENCHMARK.md):
+//   qwen3.5:latest 19.5 tok/s, qwen2.5-coder:7b 24.7 tok/s, qwen3:14b 12 tok/s
+// safetensors/nvfp4 models work at ~17-18 tok/s but timeout on long responses
+// (5-min limit) → marked isCompatible: false, excluded from AUTO routing.
 
 export interface ModelRegistryEntry extends OllamaModelInfo {
   purpose: "general" | "code" | "research" | "embedding";

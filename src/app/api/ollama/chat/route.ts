@@ -38,7 +38,9 @@ export async function POST(req: NextRequest) {
     const release = await acquireOllamaSlot();
     try {
       const provider = getOllamaProvider();
-      const result = await provider.chat({ model: modelName, messages, format, options });
+      // Pass req.signal so client disconnects abort the in-flight Ollama request
+      // and release the concurrency slot promptly (prevents zombie requests).
+      const result = await provider.chat({ model: modelName, messages, format, options }, req.signal);
       return NextResponse.json({
         content: result.content,
         thinking: result.thinking,

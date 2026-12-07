@@ -34,6 +34,8 @@ export function TaskList({ refresh }: TaskListProps) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<Record<string, string | null>>({}); // taskId → action
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [filterStatus, setFilterStatus] = useState<string | null>(null);
+  const [filterEngine, setFilterEngine] = useState<string | null>(null);
 
   const fetchTasks = useCallback(async () => {
     try {
@@ -104,17 +106,63 @@ export function TaskList({ refresh }: TaskListProps) {
     );
   }
 
+  const visibleTasks = tasks.filter((t) => {
+    if (filterStatus && t.status !== filterStatus) return false;
+    if (filterEngine) {
+      const engine = t.ai_engine ?? "AUTO";
+      if (filterEngine === "OLLAMA" && engine !== "OLLAMA") return false;
+      if (filterEngine === "CLAUDE" && engine !== "CLAUDE" && engine !== "AUTO") return false;
+    }
+    return true;
+  });
+
+  const hasActiveFilter = filterStatus !== null || filterEngine !== null;
+
   return (
     <div className="space-y-2">
-      {/* Stats row */}
+      {/* Stats row — click to filter by status */}
       {Object.keys(stats).length > 0 && (
-        <div className="flex flex-wrap gap-2 mb-4">
+        <div className="flex flex-wrap items-center gap-2 mb-3">
           {Object.entries(stats).map(([status, count]) => (
-            <div key={status} className="flex items-center gap-1.5">
+            <button
+              key={status}
+              onClick={() => setFilterStatus(filterStatus === status ? null : status)}
+              className={`flex items-center gap-1.5 px-2 py-1 rounded-lg transition-colors ${
+                filterStatus === status
+                  ? "ring-2 ring-blue-400 dark:ring-blue-600 bg-blue-50 dark:bg-blue-950/40"
+                  : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              }`}
+            >
               <StatusBadge status={status} />
               <span className="text-xs text-zinc-500">{count}</span>
-            </div>
+            </button>
           ))}
+          {/* Engine quick-filter */}
+          <div className="flex items-center gap-1 ml-auto">
+            {["OLLAMA", "CLAUDE"].map((eng) => (
+              <button
+                key={eng}
+                onClick={() => setFilterEngine(filterEngine === eng ? null : eng)}
+                className={`text-xs px-2 py-1 rounded-lg transition-colors ${
+                  filterEngine === eng
+                    ? eng === "OLLAMA"
+                      ? "bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300 ring-2 ring-violet-400"
+                      : "bg-zinc-200 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-300 ring-2 ring-zinc-400"
+                    : "text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                }`}
+              >
+                {eng}
+              </button>
+            ))}
+            {hasActiveFilter && (
+              <button
+                onClick={() => { setFilterStatus(null); setFilterEngine(null); }}
+                className="text-xs text-zinc-400 hover:text-zinc-600 px-2 py-1 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+              >
+                清除篩選
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -125,7 +173,14 @@ export function TaskList({ refresh }: TaskListProps) {
         />
       )}
 
-      {tasks.map((task) => (
+      {visibleTasks.length === 0 && hasActiveFilter && (
+        <div className="text-xs text-zinc-400 py-8 text-center">
+          目前篩選條件無符合任務。
+          <button onClick={() => { setFilterStatus(null); setFilterEngine(null); }} className="ml-1 underline hover:text-zinc-600">清除篩選</button>
+        </div>
+      )}
+
+      {visibleTasks.map((task) => (
         <div
           key={task.id}
           className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-4 cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-900/50 transition-colors"
@@ -198,7 +253,11 @@ export function TaskList({ refresh }: TaskListProps) {
             <div className="mt-2 flex items-center gap-2">
               <span className="inline-flex h-2 w-2 rounded-full bg-blue-500 animate-pulse" />
               <span className="text-xs text-blue-500">
-                {task.status === "RUNNING" ? "Claude Code 執行中..." : "Codex 審查中..."}
+                {task.status === "REVIEWING"
+                  ? "Codex 審查中..."
+                  : task.ai_engine === "OLLAMA"
+                  ? "Ollama 本地推論中..."
+                  : "Claude Code 執行中..."}
               </span>
             </div>
           )}

@@ -104,6 +104,7 @@ export const AttachmentRefSchema = z.object({
   id: z.string(),
   name: z.string(),
   size: z.number(),
+  mimeType: z.string().optional(),
 });
 
 export const CreateTaskSchema = z.object({
@@ -118,7 +119,7 @@ export const CreateTaskSchema = z.object({
   ai_engine: AiEngineSchema.default("AUTO"),
   ollama_model: z.string().optional(),
   local_only: z.boolean().default(false),
-  attachments: z.array(AttachmentRefSchema).max(5).default([]),
+  attachments: z.array(AttachmentRefSchema).max(20).default([]),
 });
 
 export type AttachmentRef = z.infer<typeof AttachmentRefSchema>;

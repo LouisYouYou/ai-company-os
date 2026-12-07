@@ -89,8 +89,8 @@ export function TaskForm({ projects, departments, onSuccess }: TaskFormProps) {
   async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const files = e.target.files;
     if (!files || files.length === 0) return;
-    if (attachments.length + files.length > 5) {
-      setError("最多 5 個附件");
+    if (attachments.length + files.length > 20) {
+      setError("最多 20 個附件");
       return;
     }
     setUploadingFile(true);
@@ -320,7 +320,7 @@ export function TaskForm({ projects, departments, onSuccess }: TaskFormProps) {
       {/* File attachments */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between">
-          <Label className="text-xs">附件（最多 5 個，每個 100KB，純文字/程式碼）</Label>
+          <Label className="text-xs">附件（最多 20 個，支援文字、程式碼、圖片）</Label>
           <button
             type="button"
             disabled={uploadingFile || attachments.length >= 5}
@@ -335,7 +335,7 @@ export function TaskForm({ projects, departments, onSuccess }: TaskFormProps) {
           ref={fileInputRef}
           type="file"
           multiple
-          accept=".txt,.md,.ts,.tsx,.js,.jsx,.py,.go,.rs,.java,.json,.yaml,.yml,.toml,.csv,.sql,.sh,.conf,.xml,.html,.css,.scss,.graphql"
+          accept="*"
           className="hidden"
           onChange={handleFileSelect}
         />

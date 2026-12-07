@@ -12,6 +12,7 @@ export interface TokenMetrics {
 export interface OllamaChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
+  images?: string[];  // base64-encoded images for vision models
 }
 
 export interface OllamaChatRequest {

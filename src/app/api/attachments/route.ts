@@ -3,15 +3,10 @@ import path from "path";
 import fs from "fs";
 
 const ATT_DIR = path.join(process.cwd(), ".ai-company", "attachments");
-const MAX_SIZE = 100 * 1024; // 100 KB per file
-const MAX_FILES = 5;
+const MAX_FILES = 20;
 
-const ALLOWED_EXTS = new Set([
-  ".txt", ".md", ".ts", ".tsx", ".js", ".jsx", ".py", ".go",
-  ".rs", ".java", ".json", ".yaml", ".yml", ".toml", ".csv",
-  ".sql", ".sh", ".bash", ".zsh", ".env.example", ".conf",
-  ".xml", ".html", ".css", ".scss", ".graphql", ".proto",
-]);
+// Image extensions treated as binary (base64-injected for vision models)
+const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tiff", ".tif"]);
 
 function attId(): string {
   const ts = Date.now().toString(36);
@@ -19,10 +14,20 @@ function attId(): string {
   return `att-${ts}-${rnd}`;
 }
 
-function isAllowedExt(name: string): boolean {
+function getExt(name: string): string {
   const dot = name.lastIndexOf(".");
-  if (dot === -1) return false;
-  return ALLOWED_EXTS.has(name.slice(dot).toLowerCase());
+  return dot === -1 ? "" : name.slice(dot).toLowerCase();
+}
+
+function getMimeType(name: string): string {
+  const ext = getExt(name);
+  const map: Record<string, string> = {
+    ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
+    ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp",
+    ".tiff": "image/tiff", ".tif": "image/tiff",
+    ".pdf": "application/pdf",
+  };
+  return map[ext] ?? "text/plain";
 }
 
 export async function POST(req: NextRequest) {
@@ -46,29 +51,19 @@ export async function POST(req: NextRequest) {
       fs.mkdirSync(ATT_DIR, { recursive: true });
     }
 
-    const saved: { id: string; name: string; size: number }[] = [];
+    const saved: { id: string; name: string; size: number; mimeType: string }[] = [];
 
     for (const file of files) {
       const name = file.name;
-      if (!isAllowedExt(name)) {
-        return NextResponse.json(
-          { error: `不支援的檔案類型：${name}（僅允許文字/程式碼檔案）` },
-          { status: 400 }
-        );
-      }
-
+      const ext = getExt(name);
+      const isImage = IMAGE_EXTS.has(ext);
+      const mimeType = getMimeType(name);
       const buf = Buffer.from(await file.arrayBuffer());
-      if (buf.byteLength > MAX_SIZE) {
-        return NextResponse.json(
-          { error: `檔案過大：${name}（上限 100KB）` },
-          { status: 400 }
-        );
-      }
 
-      // Reject binary content (null bytes = binary)
-      if (buf.includes(0)) {
+      // For non-image files: reject binary content (null bytes) to avoid garbled text in prompts
+      if (!isImage && buf.includes(0)) {
         return NextResponse.json(
-          { error: `${name} 包含二進位內容，僅接受純文字檔案` },
+          { error: `${name} 包含二進位內容，非圖片的附件請使用純文字檔案` },
           { status: 400 }
         );
       }
@@ -77,10 +72,10 @@ export async function POST(req: NextRequest) {
       fs.writeFileSync(path.join(ATT_DIR, `${id}.content`), buf);
       fs.writeFileSync(
         path.join(ATT_DIR, `${id}.meta.json`),
-        JSON.stringify({ id, name, size: buf.byteLength, uploadedAt: new Date().toISOString() })
+        JSON.stringify({ id, name, size: buf.byteLength, mimeType, isImage, uploadedAt: new Date().toISOString() })
       );
 
-      saved.push({ id, name, size: buf.byteLength });
+      saved.push({ id, name, size: buf.byteLength, mimeType });
     }
 
     return NextResponse.json({ attachments: saved }, { status: 201 });

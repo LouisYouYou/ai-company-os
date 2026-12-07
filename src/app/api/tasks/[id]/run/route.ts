@@ -69,10 +69,10 @@ export async function POST(
   }
 
   // Load attachment content from disk (injected into prompts for context)
-  const attachmentContext = loadAttachmentContext(task.attachments ?? []);
+  const attCtx = loadAttachmentContext(task.attachments ?? []);
 
   // Build mode-aware prompt
-  const prompt = buildPrompt(task, cwd, attachmentContext);
+  const prompt = buildPrompt(task, cwd, attCtx.textBlock);
   const args = ["--print", prompt, "--output-format", "text"];
 
   // Lock down tool access per mode.
@@ -128,7 +128,7 @@ export async function POST(
     }
 
     // Run Ollama task asynchronously (non-blocking response already sent below)
-    runOllamaTask(task, id, decision.modelId ?? "qwen3.5:latest", startedAt, taskTimeoutMs, attachmentContext).catch((err) => {
+    runOllamaTask(task, id, decision.modelId ?? "qwen3.5:latest", startedAt, taskTimeoutMs, attCtx).catch((err) => {
       addExecutionLog({
         task_id: id,
         cli: "ollama",
@@ -221,24 +221,53 @@ export async function POST(
   return NextResponse.json({ started: true, task_id: id }, { status: 202 });
 }
 
-function loadAttachmentContext(attachments: import("@/lib/parsers/schemas").AttachmentRef[]): string {
-  if (!attachments || attachments.length === 0) return "";
+const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tiff", ".tif"]);
+function isImageFile(name: string): boolean {
+  const dot = name.lastIndexOf(".");
+  return dot !== -1 && IMAGE_EXTS.has(name.slice(dot).toLowerCase());
+}
+
+interface AttachmentContext {
+  textBlock: string;      // injected into prompt text for all engines
+  imageBase64s: string[]; // base64 strings for Ollama vision
+  imageNames: string[];   // parallel array of filenames for image base64s
+}
+
+function loadAttachmentContext(attachments: import("@/lib/parsers/schemas").AttachmentRef[]): AttachmentContext {
+  const empty: AttachmentContext = { textBlock: "", imageBase64s: [], imageNames: [] };
+  if (!attachments || attachments.length === 0) return empty;
+
   const ATT_DIR = path.join(process.cwd(), ".ai-company", "attachments");
-  const parts: string[] = [``, `【附加檔案 (${attachments.length} 個)】`];
+  const textParts: string[] = [];
+  const imageBase64s: string[] = [];
+  const imageNames: string[] = [];
+
   for (const att of attachments) {
     const contentPath = path.join(ATT_DIR, `${att.id}.content`);
     if (!fs.existsSync(contentPath)) continue;
     try {
-      const content = fs.readFileSync(contentPath, "utf-8").slice(0, 8000);
+      const isImg = isImageFile(att.name) || (att.mimeType?.startsWith("image/") ?? false);
       const sizeKb = (att.size / 1024).toFixed(1);
-      parts.push(`--- ${att.name} (${sizeKb}KB) ---`, content, `---`);
+      if (isImg) {
+        const buf = fs.readFileSync(contentPath);
+        imageBase64s.push(buf.toString("base64"));
+        imageNames.push(att.name);
+        textParts.push(`[圖片] ${att.name} (${sizeKb}KB) — 已附加供視覺模型分析`);
+      } else {
+        const content = fs.readFileSync(contentPath, "utf-8").slice(0, 8000);
+        textParts.push(`--- ${att.name} (${sizeKb}KB) ---`, content, `---`);
+      }
     } catch { /* skip unreadable file */ }
   }
-  if (parts.length <= 2) return "";
-  return parts.join("\n");
+
+  if (textParts.length === 0 && imageBase64s.length === 0) return empty;
+
+  const totalFiles = attachments.length;
+  const textBlock = [``, `【附加檔案 (${totalFiles} 個)】`, ...textParts].join("\n");
+  return { textBlock, imageBase64s, imageNames };
 }
 
-function buildPrompt(task: Task, cwd: string | undefined, attachmentContext = ""): string {
+function buildPrompt(task: Task, cwd: string | undefined, textBlock = ""): string {
   const parts: string[] = [
     `你是 AI 公司的 AI Agent，正在執行以下任務。`,
     ``,
@@ -291,7 +320,7 @@ function buildPrompt(task: Task, cwd: string | undefined, attachmentContext = ""
     );
   }
 
-  if (attachmentContext) parts.push(attachmentContext);
+  if (textBlock) parts.push(textBlock);
 
   return parts.join("\n");
 }
@@ -347,7 +376,7 @@ async function runOllamaTask(
   modelId: string,
   startedAt: string,
   timeoutMs: number,
-  attachmentContext = ""
+  attCtx: AttachmentContext = { textBlock: "", imageBase64s: [], imageNames: [] }
 ): Promise<void> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -370,7 +399,11 @@ async function runOllamaTask(
     const result = await provider.chat(
       {
         model: modelId,
-        messages: [{ role: "user", content: buildOllamaPrompt(task, attachmentContext) }],
+        messages: [{
+          role: "user",
+          content: buildOllamaPrompt(task, attCtx.textBlock),
+          ...(attCtx.imageBase64s.length > 0 ? { images: attCtx.imageBase64s } : {}),
+        }],
         think: false,  // disable Qwen3 extended thinking for routine tasks (125s → ~2s)
       },
       controller.signal
@@ -447,7 +480,7 @@ async function runOllamaTask(
   updateTaskStatus(taskId, "COMPLETED", { completed_at: finishedAt });
 }
 
-function buildOllamaPrompt(task: Task, attachmentContext = ""): string {
+function buildOllamaPrompt(task: Task, textBlock = ""): string {
   const parts = [
     `你是 AI 公司的 AI Agent，正在執行以下任務。`,
     ``,
@@ -463,6 +496,6 @@ function buildOllamaPrompt(task: Task, attachmentContext = ""): string {
     `【限制】本任務由本地 AI 模型執行，請提供結構化分析報告。不執行任何程式碼、不修改檔案。`,
     `請用繁體中文回答。`
   );
-  if (attachmentContext) parts.push(attachmentContext);
+  if (textBlock) parts.push(textBlock);
   return parts.join("\n");
 }

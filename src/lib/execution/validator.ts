@@ -160,10 +160,39 @@ export function validateTaskResult(
       };
     }
 
+    // BUG-R4: Distinguish code modifications from documentation/report-only additions.
+    // If every changed file is a document extension, the agent likely produced an
+    // analysis report rather than actual code changes.
+    const DOC_EXTS = new Set([".md", ".txt", ".log", ".csv", ".rst", ".adoc", ".pdf"]);
+    const getExt = (f: string) => { const d = f.lastIndexOf("."); return d === -1 ? "" : f.slice(d).toLowerCase(); };
+    const codeFiles = changedFiles.filter((f) => !DOC_EXTS.has(getExt(f)));
+    const docFiles  = changedFiles.filter((f) =>  DOC_EXTS.has(getExt(f)));
+
+    if (codeFiles.length === 0) {
+      return {
+        validationStatus: "FAILED",
+        changedFiles,
+        blockedReasons: [
+          `modify 任務未修改任何程式碼或設定檔（僅偵測到文件/報告類變更：${changedFiles.slice(0, 5).join(", ")}${changedFiles.length > 5 ? "…" : ""}）`,
+          "AI Agent 可能僅產出分析報告而未執行實際程式碼修改",
+          "若此行為符合預期，請透過管理介面手動標記驗收完成",
+        ],
+        effectiveMode: mode,
+      };
+    }
+
+    // Code was modified — PASS, but warn if doc files were also added
+    const warnings: string[] = [];
+    if (docFiles.length > 0) {
+      warnings.push(
+        `⚠ 除程式碼修改外，偵測到 ${docFiles.length} 個文件類新增檔案：${docFiles.join(", ")}`
+      );
+    }
+
     return {
       validationStatus: "PASSED",
       changedFiles,
-      blockedReasons: [],
+      blockedReasons: warnings,
       effectiveMode: mode,
     };
   }

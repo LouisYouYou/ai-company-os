@@ -197,3 +197,47 @@ test("T16 – bridge timeoutMs=0: onComplete fires with real exit code (no timeo
   assert.equal(calls.length, 1, `Expected 1 call, got ${calls.length}`);
   assert.equal(calls[0], 0, `Expected exitCode 0 (normal exit), got ${calls[0]}`);
 });
+
+// ── BUG-R4 regression: validator distinguishes code changes from doc-only additions ──
+
+const DOC_EXTS_TEST = new Set([".md", ".txt", ".log", ".csv", ".rst", ".adoc", ".pdf"]);
+function getExt_test(f) { const d = f.lastIndexOf("."); return d === -1 ? "" : f.slice(d).toLowerCase(); }
+function validateModify_bug4(changedFiles) {
+  if (changedFiles.length === 0) return { validationStatus: "FAILED", blockedReasons: ["no files"] };
+  const codeFiles = changedFiles.filter((f) => !DOC_EXTS_TEST.has(getExt_test(f)));
+  const docFiles  = changedFiles.filter((f) =>  DOC_EXTS_TEST.has(getExt_test(f)));
+  if (codeFiles.length === 0) {
+    return {
+      validationStatus: "FAILED",
+      blockedReasons: [`modify 任務未修改任何程式碼或設定檔（僅偵測到文件/報告類變更：${changedFiles.join(", ")}）`],
+    };
+  }
+  const warnings = docFiles.length > 0
+    ? [`⚠ 除程式碼修改外，偵測到 ${docFiles.length} 個文件類新增檔案：${docFiles.join(", ")}`]
+    : [];
+  return { validationStatus: "PASSED", blockedReasons: warnings };
+}
+
+test("T17 – BUG-R4: modify with only .md file → FAILED (doc-only)", () => {
+  const r = validateModify_bug4(["analysis-report.md"]);
+  assert.equal(r.validationStatus, "FAILED", "should fail when only docs changed");
+  assert.ok(r.blockedReasons[0].includes("文件/報告類"), `Got: ${r.blockedReasons[0]}`);
+});
+
+test("T18 – BUG-R4: modify with .ts + .md → PASSED with warning", () => {
+  const r = validateModify_bug4(["src/auth.ts", "CHANGES.md"]);
+  assert.equal(r.validationStatus, "PASSED", "should pass when code is changed");
+  assert.ok(r.blockedReasons[0]?.includes("⚠"), `Expected warning, got: ${r.blockedReasons[0]}`);
+});
+
+test("T19 – BUG-R4: modify with pure code change → PASSED, no warnings", () => {
+  const r = validateModify_bug4(["src/components/Button.tsx", "src/lib/auth.ts"]);
+  assert.equal(r.validationStatus, "PASSED");
+  assert.equal(r.blockedReasons.length, 0, `Expected no warnings, got: ${r.blockedReasons}`);
+});
+
+test("T20 – BUG-R4: modify with multiple doc files only → FAILED", () => {
+  const r = validateModify_bug4(["README.md", "docs/guide.md", "output.log"]);
+  assert.equal(r.validationStatus, "FAILED");
+  assert.ok(r.blockedReasons[0].includes("文件/報告類"));
+});

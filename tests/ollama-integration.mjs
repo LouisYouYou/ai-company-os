@@ -257,7 +257,7 @@ test("T09 — AUTO 路由：modify 模式應路由至 Claude（非 Ollama）", a
 
 // ── 場景 10: TypeScript + ESLint + 回歸測試 ─────────────────────────────────
 
-test("T10 — 品質門禁：tsc 0 errors + ESLint 0 errors + timeout regression 16/16", async () => {
+test("T10 — 品質門禁：tsc 0 errors + ESLint 0 errors + timeout regression 20/20", async () => {
   const { execSync } = await import("node:child_process");
 
   // tsc
@@ -288,7 +288,7 @@ test("T10 — 品質門禁：tsc 0 errors + ESLint 0 errors + timeout regression
     testOutput = e.stdout ?? "";
     assert.fail(`Timeout regression 測試失敗：\n${testOutput}`);
   }
-  assert.ok(/pass 16/.test(testOutput), `期望 16 pass，得到：${testOutput.slice(-200)}`);
+  assert.ok(/pass 20/.test(testOutput), `期望 20 pass，得到：${testOutput.slice(-200)}`);
 });
 
 console.log("\n🧪 Ollama 整合驗收測試開始\n");

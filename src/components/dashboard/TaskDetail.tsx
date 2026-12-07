@@ -331,17 +331,38 @@ function ExecutionResultPanel({ result }: { result: TaskResult }) {
         </div>
       )}
 
-      {/* Blocked reasons */}
-      {result.blockedReasons.length > 0 && (
+      {/* Blocked reasons / warnings */}
+      {result.blockedReasons.length > 0 && (() => {
+        const allWarnings = result.blockedReasons.every((r) => r.startsWith("⚠"));
+        return (
+          <div>
+            <div className={`text-xs font-semibold mb-1 ${
+              allWarnings ? "text-amber-600 dark:text-amber-400" : "text-red-600 dark:text-red-400"
+            }`}>
+              {allWarnings ? "驗收警告" : "驗收失敗原因"}
+            </div>
+            <ul className="space-y-0.5">
+              {result.blockedReasons.map((r, i) => (
+                <li key={i} className={`text-xs px-2 py-1 rounded ${
+                  r.startsWith("⚠")
+                    ? "text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30"
+                    : "text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/30"
+                }`}>
+                  {r}
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })()}
+
+      {/* Ollama task output (full AI response) */}
+      {result.provider === "OLLAMA" && result.output && (
         <div>
-          <div className="text-xs font-semibold text-red-600 dark:text-red-400 mb-1">驗收失敗原因</div>
-          <ul className="space-y-0.5">
-            {result.blockedReasons.map((r, i) => (
-              <li key={i} className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/30 px-2 py-1 rounded">
-                {r}
-              </li>
-            ))}
-          </ul>
+          <div className="text-xs font-semibold text-violet-600 dark:text-violet-400 mb-1.5">AI 回應內容</div>
+          <pre className="text-xs font-mono text-zinc-600 dark:text-zinc-300 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded px-3 py-2 whitespace-pre-wrap break-words max-h-96 overflow-y-auto leading-relaxed">
+            {result.output}
+          </pre>
         </div>
       )}
     </div>

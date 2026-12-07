@@ -65,6 +65,7 @@ export default function TasksPage() {
                   { status: "FAILED", desc: "執行失敗" },
                   { status: "CANCELLED", desc: "已取消" },
                   { status: "BLOCKED", desc: "依賴任務未完成，暫時阻塞" },
+                  { status: "TIMED_OUT", desc: "執行超時（唯讀 5m / 分析 10m / 修改 30m）" },
                 ].map((item) => (
                   <tr key={item.status} className="hover:bg-zinc-50 dark:hover:bg-zinc-900/50">
                     <td className="px-4 py-2.5 w-40">

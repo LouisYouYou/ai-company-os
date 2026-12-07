@@ -11,6 +11,7 @@ import { getSkillStats } from "@/lib/adapters/skills";
 import { getClientStats } from "@/lib/adapters/clients";
 import { getProjectStats } from "@/lib/adapters/projects";
 import { getQuotationStats } from "@/lib/adapters/quotations";
+import { getTaskStats } from "@/lib/execution/queue";
 
 export default function DashboardPage() {
   const company = getCompanyInfo();
@@ -20,9 +21,15 @@ export default function DashboardPage() {
   const projectStats = getProjectStats();
   const quotationStats = getQuotationStats();
   const qualityGate = getQualityGateSummary();
+  const taskStats = getTaskStats();
 
   const securityIssues = 7; // from chweb PROJECT-REGISTRY
   const totalRevenue = quotationStats.totalSetupFee;
+
+  const totalTasks = Object.values(taskStats).reduce((s, n) => s + n, 0);
+  const completedTasks = taskStats["COMPLETED"] ?? 0;
+  const runningTasks = (taskStats["RUNNING"] ?? 0) + (taskStats["REVIEWING"] ?? 0);
+  const failedTasks = (taskStats["FAILED"] ?? 0) + (taskStats["TIMED_OUT"] ?? 0) + (taskStats["BLOCKED"] ?? 0);
 
   return (
     <div className="flex flex-col h-full">
@@ -60,6 +67,24 @@ export default function DashboardPage() {
           </div>
         </section>
 
+        {/* Task Center Metrics */}
+        <section>
+          <h2 className="text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-3">任務中心</h2>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <MetricCard label="任務總數" value={totalTasks} icon={BarChart3}
+              sub={totalTasks === 0 ? "尚未建立任何任務" : "歷史累計"} />
+            <MetricCard label="已完成" value={completedTasks} icon={CheckCircle2}
+              variant={completedTasks > 0 ? "success" : "default"}
+              sub={totalTasks > 0 ? `${Math.round((completedTasks / totalTasks) * 100)}% 完成率` : "—"} />
+            <MetricCard label="執行中" value={runningTasks} icon={Clock}
+              variant={runningTasks > 0 ? "warning" : "default"}
+              sub={runningTasks > 0 ? "RUNNING / REVIEWING" : "目前閒置"} />
+            <MetricCard label="失敗/逾時" value={failedTasks} icon={AlertTriangle}
+              variant={failedTasks > 0 ? "warning" : "default"}
+              sub="FAILED + TIMED_OUT + BLOCKED" />
+          </div>
+        </section>
+
         {/* Quality & Security */}
         <section>
           <h2 className="text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-3">品質 & 安全</h2>
@@ -70,8 +95,8 @@ export default function DashboardPage() {
               variant="warning" sub="P0×1 P1×3 P2×6 活躍" />
             <MetricCard label="Phase 6 驗收" value="✅ PASS" icon={CheckCircle2} variant="success"
               sub="2026-12-04 通過" />
-            <MetricCard label="Phase 7 驗收" value="進行中" icon={Clock} variant="warning"
-              sub="本 Dashboard 建置中" />
+            <MetricCard label="Ollama 整合驗收" value="✅ PASS" icon={CheckCircle2} variant="success"
+              sub="T01-T10 10/10 · 2026-12-07" />
           </div>
         </section>
 
@@ -107,7 +132,7 @@ export default function DashboardPage() {
                   { id: "chweb", type: "Web / Next.js", phase: "Phase 4", status: "進行中" },
                   { id: "ai-second-brain", type: "Obsidian 知識庫", phase: "未初始化", status: "進行中" },
                   { id: "ctalk", type: "業務管理", phase: "未初始化", status: "進行中" },
-                  { id: "ai-company-os", type: "Dashboard", phase: "Phase 7", status: "建設中" },
+                  { id: "ai-company-os", type: "Dashboard", phase: "Phase 7+", status: "COMPLETED" },
                 ].map((p) => (
                   <tr key={p.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-900/50 transition-colors">
                     <td className="px-4 py-2.5 font-mono text-xs text-zinc-700 dark:text-zinc-300">{p.id}</td>

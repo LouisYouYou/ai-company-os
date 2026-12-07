@@ -10,6 +10,7 @@ export interface ModelRegistryEntry extends OllamaModelInfo {
   purpose: "general" | "code" | "research" | "embedding";
   defaultFor?: string[];  // task modes / routing categories
   recommended?: boolean;
+  benchmarkTps?: number;  // confirmed tok/s from OLLAMA-BENCHMARK.md
 }
 
 export const MODEL_REGISTRY: ModelRegistryEntry[] = [
@@ -24,6 +25,7 @@ export const MODEL_REGISTRY: ModelRegistryEntry[] = [
     purpose: "general",
     defaultFor: ["readonly", "summary", "classify", "document"],
     recommended: true,
+    benchmarkTps: 19.5,
   },
   {
     name: "qwen2.5-coder:7b",
@@ -36,6 +38,7 @@ export const MODEL_REGISTRY: ModelRegistryEntry[] = [
     purpose: "code",
     defaultFor: ["code-analysis", "code-explain"],
     recommended: true,
+    benchmarkTps: 24.7,
   },
   {
     name: "qwen3:14b",
@@ -48,6 +51,7 @@ export const MODEL_REGISTRY: ModelRegistryEntry[] = [
     purpose: "research",
     defaultFor: ["analysis", "deep-research"],
     recommended: true,
+    benchmarkTps: 12.0,
   },
   {
     name: "qwen3-embedding:0.6b",

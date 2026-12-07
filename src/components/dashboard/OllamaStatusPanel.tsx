@@ -17,6 +17,7 @@ interface InstalledModel {
   experimental?: boolean;
   purpose?: string;
   recommended?: boolean;
+  benchmarkTps?: number;
 }
 
 interface HealthData {
@@ -44,6 +45,7 @@ export function OllamaStatusPanel() {
     setRefreshKey((k) => k + 1);
   }
 
+  // Full data fetch (health + models) — triggered on mount and manual refresh
   useEffect(() => {
     let cancelled = false;
 
@@ -68,6 +70,17 @@ export function OllamaStatusPanel() {
     void fetchData();
     return () => { cancelled = true; };
   }, [refreshKey]);
+
+  // Auto-poll health every 3s to keep concurrency badge live
+  useEffect(() => {
+    const id = setInterval(async () => {
+      try {
+        const hRes = await fetch("/api/ollama/health");
+        if (hRes.ok) setHealth(await hRes.json());
+      } catch { /* ignore — full error handled by initial fetch */ }
+    }, 3000);
+    return () => clearInterval(id);
+  }, []);
 
   async function stopModel(name: string) {
     setStopping(name);
@@ -209,6 +222,11 @@ export function OllamaStatusPanel() {
                     )}
                   </div>
                   <div className="flex items-center gap-2 shrink-0 text-xs text-zinc-400">
+                    {m.benchmarkTps && (
+                      <span className="font-mono font-semibold text-violet-600 dark:text-violet-400">
+                        {m.benchmarkTps} tok/s
+                      </span>
+                    )}
                     <span className="font-mono">{formatBytes(m.size)}</span>
                     <span>{m.format}</span>
                     <span className={m.isCompatible ? "text-emerald-500" : "text-red-400"}>

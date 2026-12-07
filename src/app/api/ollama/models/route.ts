@@ -16,6 +16,7 @@ export async function GET() {
         defaultFor: reg?.defaultFor ?? [],
         recommended: reg?.recommended ?? false,
         experimental: reg?.experimental ?? !m.isCompatible,
+        benchmarkTps: reg?.benchmarkTps,
       };
     });
 

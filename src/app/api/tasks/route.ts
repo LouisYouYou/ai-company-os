@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "輸入驗證失敗", details: parsed.error.flatten() }, { status: 400 });
     }
 
-    const { title, description, project_id, department, agent_id, skill_id, mode, require_codex_review, ai_engine, ollama_model, local_only } = parsed.data;
+    const { title, description, project_id, department, agent_id, skill_id, mode, require_codex_review, ai_engine, ollama_model, local_only, attachments } = parsed.data;
 
     const task = createTask({
       title,
@@ -36,6 +36,7 @@ export async function POST(req: NextRequest) {
       ai_engine,
       ollama_model,
       local_only,
+      attachments,
     });
 
     return NextResponse.json({ task }, { status: 201 });

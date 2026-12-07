@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { StatusBadge } from "./StatusBadge";
-import { X, Terminal, RefreshCw, CheckCircle2, XCircle, AlertCircle, FileEdit } from "lucide-react";
+import { X, Terminal, RefreshCw, CheckCircle2, XCircle, AlertCircle, FileEdit, Paperclip } from "lucide-react";
 import type { TaskResult } from "@/lib/execution/queue";
 
 interface ExecutionLog {
@@ -13,6 +13,8 @@ interface ExecutionLog {
   output: string;
   created_at: string;
 }
+
+interface AttachmentRef { id: string; name: string; size: number }
 
 interface Task {
   id: string;
@@ -28,6 +30,7 @@ interface Task {
   started_at?: string;
   completed_at?: string;
   execution_result?: string;
+  attachments?: AttachmentRef[];
 }
 
 interface TaskDetailProps {
@@ -142,6 +145,25 @@ export function TaskDetail({ taskId, onClose }: TaskDetailProps) {
         {task.description?.trim() && (
           <div className="px-4 py-2 border-b border-zinc-50 dark:border-zinc-900">
             <p className="text-xs text-zinc-500 whitespace-pre-wrap">{task.description}</p>
+          </div>
+        )}
+
+        {/* Attachments */}
+        {task.attachments && task.attachments.length > 0 && (
+          <div className="px-4 py-2 border-b border-zinc-50 dark:border-zinc-900">
+            <div className="flex items-center gap-1.5 mb-1.5">
+              <Paperclip className="size-3 text-zinc-400" />
+              <span className="text-xs font-semibold text-zinc-500">附件 ({task.attachments.length})</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {task.attachments.map((att) => (
+                <span key={att.id} className="inline-flex items-center gap-1 text-xs bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 rounded px-2 py-0.5">
+                  <Paperclip className="size-2.5" />
+                  {att.name}
+                  <span className="text-blue-400 ml-0.5">{(att.size / 1024).toFixed(1)}KB</span>
+                </span>
+              ))}
+            </div>
           </div>
         )}
 

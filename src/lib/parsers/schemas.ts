@@ -100,6 +100,12 @@ export const TaskStatusSchema = z.enum([
 
 export const AiEngineSchema = z.enum(["AUTO", "CLAUDE", "CODEX", "OLLAMA"]);
 
+export const AttachmentRefSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  size: z.number(),
+});
+
 export const CreateTaskSchema = z.object({
   title: z.string().min(1).max(200),
   description: z.string().optional(),
@@ -112,7 +118,10 @@ export const CreateTaskSchema = z.object({
   ai_engine: AiEngineSchema.default("AUTO"),
   ollama_model: z.string().optional(),
   local_only: z.boolean().default(false),
+  attachments: z.array(AttachmentRefSchema).max(5).default([]),
 });
+
+export type AttachmentRef = z.infer<typeof AttachmentRefSchema>;
 
 export type AiEngine = z.infer<typeof AiEngineSchema>;
 export type CreateTask = z.infer<typeof CreateTaskSchema>;

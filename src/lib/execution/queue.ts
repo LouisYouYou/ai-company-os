@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import path from "path";
 import fs from "fs";
-import type { TaskStatus, TaskMode } from "@/lib/parsers/schemas";
+import type { TaskStatus, TaskMode, AttachmentRef } from "@/lib/parsers/schemas";
 import type { TaskResult } from "./validator";
 
 const DB_DIR = path.join(process.cwd(), ".ai-company");
@@ -29,6 +29,7 @@ export interface Task {
   ai_engine?: string;         // AiEngine: AUTO | CLAUDE | CODEX | OLLAMA
   ollama_model?: string;      // specific Ollama model override
   local_only?: boolean;       // forbid cloud fallback
+  attachments?: AttachmentRef[]; // attached files for context injection
 }
 
 export type { TaskResult } from "./validator";
@@ -111,6 +112,7 @@ function initSchema(db: Database.Database) {
     `ALTER TABLE tasks ADD COLUMN ai_engine TEXT DEFAULT 'AUTO'`,
     `ALTER TABLE tasks ADD COLUMN ollama_model TEXT`,
     `ALTER TABLE tasks ADD COLUMN local_only INTEGER DEFAULT 0`,
+    `ALTER TABLE tasks ADD COLUMN attachments TEXT DEFAULT '[]'`,
   ];
   for (const sql of migrations) {
     try { db.exec(sql); } catch { /* column already exists */ }
@@ -138,8 +140,8 @@ export function createTask(data: Omit<Task, "id" | "created_at" | "updated_at">)
   };
 
   db.prepare(`
-    INSERT INTO tasks (id, title, description, project_id, department, agent_id, skill_id, mode, require_codex_review, status, approval_required, approved_by, approved_at, created_at, updated_at, started_at, completed_at, ai_engine, ollama_model, local_only)
-    VALUES (@id, @title, @description, @project_id, @department, @agent_id, @skill_id, @mode, @require_codex_review, @status, @approval_required, @approved_by, @approved_at, @created_at, @updated_at, @started_at, @completed_at, @ai_engine, @ollama_model, @local_only)
+    INSERT INTO tasks (id, title, description, project_id, department, agent_id, skill_id, mode, require_codex_review, status, approval_required, approved_by, approved_at, created_at, updated_at, started_at, completed_at, ai_engine, ollama_model, local_only, attachments)
+    VALUES (@id, @title, @description, @project_id, @department, @agent_id, @skill_id, @mode, @require_codex_review, @status, @approval_required, @approved_by, @approved_at, @created_at, @updated_at, @started_at, @completed_at, @ai_engine, @ollama_model, @local_only, @attachments)
   `).run({
     ...task,
     require_codex_review: task.require_codex_review ? 1 : 0,
@@ -156,6 +158,7 @@ export function createTask(data: Omit<Task, "id" | "created_at" | "updated_at">)
     completed_at: task.completed_at ?? null,
     ai_engine: task.ai_engine ?? "AUTO",
     ollama_model: task.ollama_model ?? null,
+    attachments: JSON.stringify(task.attachments ?? []),
   });
 
   return task;
@@ -238,10 +241,15 @@ export function getTaskStats() {
 }
 
 function rowToTask(row: Record<string, unknown>): Task {
+  let attachments: AttachmentRef[] = [];
+  if (typeof row.attachments === "string") {
+    try { attachments = JSON.parse(row.attachments); } catch { attachments = []; }
+  }
   return {
     ...row,
     require_codex_review: row.require_codex_review === 1,
     approval_required: row.approval_required === 1,
     local_only: row.local_only === 1,
+    attachments,
   } as Task;
 }

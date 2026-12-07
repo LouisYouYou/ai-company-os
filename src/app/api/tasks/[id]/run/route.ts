@@ -68,8 +68,11 @@ export async function POST(
     );
   }
 
+  // Load attachment content from disk (injected into prompts for context)
+  const attachmentContext = loadAttachmentContext(task.attachments ?? []);
+
   // Build mode-aware prompt
-  const prompt = buildPrompt(task, cwd);
+  const prompt = buildPrompt(task, cwd, attachmentContext);
   const args = ["--print", prompt, "--output-format", "text"];
 
   // Lock down tool access per mode.
@@ -125,7 +128,7 @@ export async function POST(
     }
 
     // Run Ollama task asynchronously (non-blocking response already sent below)
-    runOllamaTask(task, id, decision.modelId ?? "qwen3.5:latest", startedAt, taskTimeoutMs).catch((err) => {
+    runOllamaTask(task, id, decision.modelId ?? "qwen3.5:latest", startedAt, taskTimeoutMs, attachmentContext).catch((err) => {
       addExecutionLog({
         task_id: id,
         cli: "ollama",
@@ -218,7 +221,24 @@ export async function POST(
   return NextResponse.json({ started: true, task_id: id }, { status: 202 });
 }
 
-function buildPrompt(task: Task, cwd: string | undefined): string {
+function loadAttachmentContext(attachments: import("@/lib/parsers/schemas").AttachmentRef[]): string {
+  if (!attachments || attachments.length === 0) return "";
+  const ATT_DIR = path.join(process.cwd(), ".ai-company", "attachments");
+  const parts: string[] = [``, `【附加檔案 (${attachments.length} 個)】`];
+  for (const att of attachments) {
+    const contentPath = path.join(ATT_DIR, `${att.id}.content`);
+    if (!fs.existsSync(contentPath)) continue;
+    try {
+      const content = fs.readFileSync(contentPath, "utf-8").slice(0, 8000);
+      const sizeKb = (att.size / 1024).toFixed(1);
+      parts.push(`--- ${att.name} (${sizeKb}KB) ---`, content, `---`);
+    } catch { /* skip unreadable file */ }
+  }
+  if (parts.length <= 2) return "";
+  return parts.join("\n");
+}
+
+function buildPrompt(task: Task, cwd: string | undefined, attachmentContext = ""): string {
   const parts: string[] = [
     `你是 AI 公司的 AI Agent，正在執行以下任務。`,
     ``,
@@ -270,6 +290,8 @@ function buildPrompt(task: Task, cwd: string | undefined): string {
       `請根據任務說明執行完整分析並提供結構化報告。`,
     );
   }
+
+  if (attachmentContext) parts.push(attachmentContext);
 
   return parts.join("\n");
 }
@@ -324,7 +346,8 @@ async function runOllamaTask(
   taskId: string,
   modelId: string,
   startedAt: string,
-  timeoutMs: number
+  timeoutMs: number,
+  attachmentContext = ""
 ): Promise<void> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -347,7 +370,7 @@ async function runOllamaTask(
     const result = await provider.chat(
       {
         model: modelId,
-        messages: [{ role: "user", content: buildOllamaPrompt(task) }],
+        messages: [{ role: "user", content: buildOllamaPrompt(task, attachmentContext) }],
         think: false,  // disable Qwen3 extended thinking for routine tasks (125s → ~2s)
       },
       controller.signal
@@ -424,7 +447,7 @@ async function runOllamaTask(
   updateTaskStatus(taskId, "COMPLETED", { completed_at: finishedAt });
 }
 
-function buildOllamaPrompt(task: Task): string {
+function buildOllamaPrompt(task: Task, attachmentContext = ""): string {
   const parts = [
     `你是 AI 公司的 AI Agent，正在執行以下任務。`,
     ``,
@@ -440,5 +463,6 @@ function buildOllamaPrompt(task: Task): string {
     `【限制】本任務由本地 AI 模型執行，請提供結構化分析報告。不執行任何程式碼、不修改檔案。`,
     `請用繁體中文回答。`
   );
+  if (attachmentContext) parts.push(attachmentContext);
   return parts.join("\n");
 }

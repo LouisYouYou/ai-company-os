@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { Paperclip, X as XIcon } from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -54,6 +55,9 @@ export function TaskForm({ projects, departments, onSuccess }: TaskFormProps) {
   const [success, setSuccess] = useState(false);
   const [successMsg, setSuccessMsg] = useState("任務建立成功！");
   const [ollamaModels, setOllamaModels] = useState<string[]>([]);
+  const [attachments, setAttachments] = useState<{ id: string; name: string; size: number }[]>([]);
+  const [uploadingFile, setUploadingFile] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [form, setForm] = useState({
     title: "",
@@ -82,8 +86,36 @@ export function TaskForm({ projects, departments, onSuccess }: TaskFormProps) {
 
   const EMPTY_FORM = { title: "", description: "", project_id: "", department: "", mode: "readonly" as const, require_codex_review: false, ai_engine: "AUTO" as const, ollama_model: "", local_only: false };
 
+  async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    if (attachments.length + files.length > 5) {
+      setError("最多 5 個附件");
+      return;
+    }
+    setUploadingFile(true);
+    setError(null);
+    try {
+      const fd = new FormData();
+      for (const f of Array.from(files)) fd.append("files", f);
+      const res = await fetch("/api/attachments", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) { setError(data.error || "上傳失敗"); return; }
+      setAttachments((prev) => [...prev, ...data.attachments]);
+    } catch {
+      setError("上傳失敗，請稍後再試");
+    } finally {
+      setUploadingFile(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
+  function removeAttachment(id: string) {
+    setAttachments((prev) => prev.filter((a) => a.id !== id));
+  }
+
   async function buildPayload() {
-    return { ...form, ollama_model: form.ollama_model || undefined, project_id: form.project_id || undefined, department: form.department || undefined };
+    return { ...form, ollama_model: form.ollama_model || undefined, project_id: form.project_id || undefined, department: form.department || undefined, attachments };
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -98,6 +130,7 @@ export function TaskForm({ projects, departments, onSuccess }: TaskFormProps) {
       setSuccessMsg("任務建立成功！");
       setSuccess(true);
       setForm(EMPTY_FORM);
+      setAttachments([]);
       onSuccess?.();
     } catch {
       setError("網路錯誤，請稍後再試");
@@ -129,6 +162,7 @@ export function TaskForm({ projects, departments, onSuccess }: TaskFormProps) {
       setSuccessMsg(`任務已啟動（${taskId.slice(0, 8)}）`);
       setSuccess(true);
       setForm(EMPTY_FORM);
+      setAttachments([]);
       onSuccess?.();
     } catch {
       setError("網路錯誤，請稍後再試");
@@ -282,6 +316,44 @@ export function TaskForm({ projects, departments, onSuccess }: TaskFormProps) {
           </div>
         </>
       )}
+
+      {/* File attachments */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between">
+          <Label className="text-xs">附件（最多 5 個，每個 100KB，純文字/程式碼）</Label>
+          <button
+            type="button"
+            disabled={uploadingFile || attachments.length >= 5}
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1 text-xs text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <Paperclip className="size-3" />
+            {uploadingFile ? "上傳中..." : "新增檔案"}
+          </button>
+        </div>
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept=".txt,.md,.ts,.tsx,.js,.jsx,.py,.go,.rs,.java,.json,.yaml,.yml,.toml,.csv,.sql,.sh,.conf,.xml,.html,.css,.scss,.graphql"
+          className="hidden"
+          onChange={handleFileSelect}
+        />
+        {attachments.length > 0 && (
+          <ul className="space-y-1">
+            {attachments.map((att) => (
+              <li key={att.id} className="flex items-center gap-2 rounded-md bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 px-2.5 py-1.5">
+                <Paperclip className="size-3 text-zinc-400 shrink-0" />
+                <span className="text-xs text-zinc-700 dark:text-zinc-300 truncate flex-1">{att.name}</span>
+                <span className="text-xs text-zinc-400 shrink-0">{(att.size / 1024).toFixed(1)}KB</span>
+                <button type="button" onClick={() => removeAttachment(att.id)} className="shrink-0 text-zinc-400 hover:text-red-500">
+                  <XIcon className="size-3" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
       <div className="flex items-center gap-2">
         <input

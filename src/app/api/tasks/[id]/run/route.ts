@@ -72,10 +72,14 @@ export async function POST(
   const prompt = buildPrompt(task, cwd);
   const args = ["--print", prompt, "--output-format", "text"];
 
-  // For modify mode: pre-approve file I/O tools so non-interactive execution can write files.
-  // This is NOT --dangerously-skip-permissions — it only unlocks specific tools.
+  // Lock down tool access per mode.
+  // modify: allow file I/O (NOT --dangerously-skip-permissions — only specific tools).
+  // readonly/analysis: restrict to read-only tools so Claude cannot run shell commands,
+  //   install packages, or write files even if the prompt is manipulated (BUG-R2).
   if (task.mode === "modify") {
     args.push("--allowedTools", "Write,Edit,Read,Glob,Grep");
+  } else {
+    args.push("--allowedTools", "Read,Glob,Grep");
   }
 
   // Capture pre-execution snapshot for file change tracking
@@ -343,6 +347,7 @@ async function runOllamaTask(
       {
         model: modelId,
         messages: [{ role: "user", content: buildOllamaPrompt(task) }],
+        think: false,  // disable Qwen3 extended thinking for routine tasks (125s → ~2s)
       },
       controller.signal
     );
